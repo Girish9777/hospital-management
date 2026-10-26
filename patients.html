@@ -3,33 +3,30 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Smart Clinic - Patients</title>
+  <title>CareFlow — Patients</title>
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header class="page-header">
-    <div>
-      <p class="page-label">Smart Clinic</p>
-      <h1>Patient Management</h1>
+  <main class="app-page">
+    <div class="page-intro">
+      <div>
+        <p class="eyebrow">Records</p>
+        <h1>Patient management</h1>
+        <p class="muted">Register, search, and update clinic patients.</p>
+      </div>
     </div>
-    <a class="back-link" href="dashboard.html">Back to Dashboard</a>
-  </header>
 
-  <main class="patient-page">
-    <section class="patient-form-section">
-      <h2 id="formTitle">Add New Patient</h2>
-
+    <section class="panel">
+      <h2 id="formTitle">Add new patient</h2>
       <form id="patientForm" class="patient-form" novalidate>
         <div class="form-group">
           <label for="patientName">Name</label>
           <input id="patientName" type="text" placeholder="Enter patient name">
         </div>
-
         <div class="form-group">
           <label for="patientAge">Age</label>
           <input id="patientAge" type="number" min="1" max="120" placeholder="Enter age">
         </div>
-
         <div class="form-group">
           <label for="patientGender">Gender</label>
           <select id="patientGender">
@@ -39,14 +36,12 @@
             <option value="Other">Other</option>
           </select>
         </div>
-
         <div class="form-group">
           <label for="patientPhone">Phone</label>
-          <input id="patientPhone" type="tel" placeholder="Enter phone number">
+          <input id="patientPhone" type="tel" placeholder="Digits only">
         </div>
-
         <div class="form-group">
-          <label for="patientBloodGroup">Blood Group</label>
+          <label for="patientBloodGroup">Blood group</label>
           <select id="patientBloodGroup">
             <option value="">Select blood group</option>
             <option value="A+">A+</option>
@@ -59,46 +54,41 @@
             <option value="O-">O-</option>
           </select>
         </div>
-
         <div class="form-group">
           <label for="patientAllergies">Allergies</label>
           <input id="patientAllergies" type="text" placeholder="Enter allergies or None">
         </div>
-
         <div class="form-group full-width">
-          <label for="patientHistory">Medical History</label>
+          <label for="patientHistory">Medical history</label>
           <textarea id="patientHistory" rows="3" placeholder="Enter brief medical history"></textarea>
         </div>
-
         <p id="patientMessage" class="patient-message full-width" aria-live="polite"></p>
-
         <div class="form-actions full-width">
-          <button id="savePatientButton" type="submit">Add Patient</button>
-          <button id="cancelEditButton" class="secondary-button hidden" type="button">Cancel Edit</button>
+          <button id="savePatientButton" type="submit">Add patient</button>
+          <button id="cancelEditButton" class="secondary-button hidden" type="button">Cancel edit</button>
         </div>
       </form>
     </section>
 
-    <section class="patient-list-section">
-      <div class="patient-list-heading">
-        <h2>All Patients</h2>
+    <section class="panel">
+      <div class="page-intro">
+        <h2>All patients</h2>
         <label class="search-box" for="patientSearch">
-          <span>Search by name or phone</span>
+          <span class="muted">Search by name or phone</span>
           <input id="patientSearch" type="search" placeholder="Type to search">
         </label>
       </div>
-
       <div class="table-wrapper">
-        <table class="patient-table">
+        <table>
           <thead>
             <tr>
               <th>Name</th>
               <th>Age</th>
               <th>Gender</th>
               <th>Phone</th>
-              <th>Blood Group</th>
+              <th>Blood group</th>
               <th>Allergies</th>
-              <th>Medical History</th>
+              <th>History</th>
               <th>Actions</th>
             </tr>
           </thead>
@@ -108,6 +98,8 @@
     </section>
   </main>
 
+  <script src="js/api.js"></script>
+  <script src="js/shell.js"></script>
   <script src="js/patients.js"></script>
 </body>
 </html>

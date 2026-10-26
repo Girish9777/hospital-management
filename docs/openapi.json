@@ -1,0 +1,45 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "CareFlow Clinic API",
+    "version": "1.0.0",
+    "description": "REST API served by the CareFlow application. Roles and validation are enforced by the server. Demo credentials are documented in the project README."
+  },
+  "servers": [{ "url": "http://localhost:3000" }],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT" }
+    }
+  },
+  "paths": {
+    "/api/health": { "get": { "summary": "Health check", "responses": { "200": { "description": "Service is available" } } } },
+    "/api/auth/login": { "post": { "summary": "Sign in", "responses": { "200": { "description": "JWT and user returned" }, "401": { "description": "Invalid credentials" } } } },
+    "/api/auth/me": { "get": { "summary": "Current user", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Authenticated user" } } } },
+    "/api/dashboard/stats": { "get": { "summary": "Dashboard statistics", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Counts and recent records from SQLite" } } } },
+    "/api/doctors": { "get": { "summary": "List doctors", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Doctor directory" } } } },
+    "/api/patients": {
+      "get": { "summary": "Search and list patients", "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "q", "in": "query", "schema": { "type": "string" } }], "responses": { "200": { "description": "Patient records" } } },
+      "post": { "summary": "Register a patient", "security": [{ "bearerAuth": [] }], "responses": { "201": { "description": "Patient created" }, "400": { "description": "Invalid patient fields" }, "409": { "description": "Phone already registered" } } }
+    },
+    "/api/patients/{id}": { "put": { "summary": "Update a patient", "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Patient updated" }, "404": { "description": "Patient not found" } } } },
+    "/api/appointments": {
+      "get": { "summary": "List appointments", "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "status", "in": "query", "schema": { "type": "string", "enum": ["booked", "completed", "cancelled"] } }], "responses": { "200": { "description": "Appointments visible to the current role" } } },
+      "post": { "summary": "Book an appointment", "security": [{ "bearerAuth": [] }], "responses": { "201": { "description": "Appointment created" }, "409": { "description": "Doctor time conflict" } } }
+    },
+    "/api/appointments/{id}": { "patch": { "summary": "Update appointment status or schedule", "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Appointment updated" }, "404": { "description": "Appointment not found" } } } },
+    "/api/consultations": {
+      "get": { "summary": "List consultations", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Consultation and prescription records" } } },
+      "post": { "summary": "Record a consultation", "security": [{ "bearerAuth": [] }], "responses": { "201": { "description": "Consultation created" }, "409": { "description": "Consultation already exists" } } }
+    },
+    "/api/ai/symptom-summary": { "post": { "summary": "Draft a clinician-reviewed symptom summary", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "AI-generated draft, when configured" }, "503": { "description": "AI provider is not configured or unavailable" } } } },
+    "/api/medicines": {
+      "get": { "summary": "List medicine batches", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Inventory with stock and expiry status" } } },
+      "post": { "summary": "Add a medicine batch", "security": [{ "bearerAuth": [] }], "responses": { "201": { "description": "Medicine batch created" }, "409": { "description": "Batch already exists" } } }
+    },
+    "/api/medicines/{id}": { "put": { "summary": "Adjust medicine stock or price", "security": [{ "bearerAuth": [] }], "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer" } }], "responses": { "200": { "description": "Medicine updated" }, "404": { "description": "Medicine not found" } } } },
+    "/api/bills": {
+      "get": { "summary": "List recent bills", "security": [{ "bearerAuth": [] }], "responses": { "200": { "description": "Up to 50 latest bills" } } },
+      "post": { "summary": "Create a bill and deduct stock", "security": [{ "bearerAuth": [] }], "responses": { "201": { "description": "Bill created" }, "400": { "description": "Invalid quantity, expired batch, or insufficient stock" } } }
+    }
+  }
+}

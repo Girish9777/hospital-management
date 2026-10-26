@@ -1,41 +1,60 @@
-var totalPatients = document.getElementById("totalPatients");
-var totalAppointments = document.getElementById("totalAppointments");
-var totalDoctors = document.getElementById("totalDoctors");
-var totalMedicines = document.getElementById("totalMedicines");
+requireAuth(["owner", "doctor", "receptionist", "chemist"]);
+renderShell("dashboard");
 
-// Read an array from localStorage and return its item count.
-function getSavedItemCount(storageKey) {
-  var savedItems = localStorage.getItem(storageKey);
-
-  if (savedItems === null) {
-    return 0;
-  }
-
-  var items = JSON.parse(savedItems);
-  return items.length;
-}
-
-// Load the doctor count from the local JSON file.
-async function loadDoctorCount() {
+async function loadDashboard() {
   try {
-    var response = await fetch("data/doctors.json");
+    var data = await api("/api/dashboard/stats");
+    document.getElementById("totalPatients").textContent = data.patients;
+    document.getElementById("todayAppointments").textContent = data.todayAppointments;
+    document.getElementById("totalDoctors").textContent = data.doctors;
+    document.getElementById("totalMedicines").textContent = data.medicines;
+    document.getElementById("lowStock").textContent = data.lowStock;
+    document.getElementById("expired").textContent = data.expired;
+    document.getElementById("revenue").textContent = "Rs. " + Number(data.revenue).toFixed(2);
+    document.getElementById("totalAppointments").textContent = data.appointments;
 
-    if (response.ok === false) {
-      throw new Error("Doctor data could not be loaded.");
+    var upcomingBody = document.getElementById("upcomingBody");
+    if (data.upcoming.length === 0) {
+      upcomingBody.innerHTML = emptyRow(4, "No booked appointments yet.");
+    } else {
+      upcomingBody.innerHTML = data.upcoming
+        .map(function mapUpcoming(row) {
+          return (
+            "<tr><td>" +
+            escapeHtml(row.patient_name) +
+            "</td><td>" +
+            escapeHtml(row.doctor_name) +
+            "</td><td>" +
+            escapeHtml(row.date + " " + row.time) +
+            "</td><td>" +
+            statusBadge(row.status) +
+            "</td></tr>"
+          );
+        })
+        .join("");
     }
 
-    var doctors = await response.json();
-    totalDoctors.textContent = doctors.length;
+    var recentBody = document.getElementById("recentPatientsBody");
+    if (data.recentPatients.length === 0) {
+      recentBody.innerHTML = emptyRow(3, "No patients registered yet.");
+    } else {
+      recentBody.innerHTML = data.recentPatients
+        .map(function mapPatient(row) {
+          return (
+            "<tr><td>" +
+            escapeHtml(row.name) +
+            "</td><td>" +
+            escapeHtml(row.phone) +
+            "</td><td>" +
+            escapeHtml(row.age) +
+            "</td></tr>"
+          );
+        })
+        .join("");
+    }
   } catch (error) {
-    totalDoctors.textContent = 0;
+    setMessage(document.getElementById("dashboardMessage"), error.message, true);
   }
 }
 
-function showDashboardData() {
-  totalPatients.textContent = getSavedItemCount("clinicPatients");
-  totalAppointments.textContent = getSavedItemCount("clinicAppointments");
-  totalMedicines.textContent = getSavedItemCount("clinicMedicines");
-  loadDoctorCount();
-}
-
-showDashboardData();
+loadDashboard();

@@ -1,363 +1,279 @@
-var patients = [];
+var user = requireAuth(["owner", "doctor", "chemist"]);
+renderShell("clinic");
+
+var canConsult = user && (user.role === "owner" || user.role === "doctor");
+var canPharmacy = user && (user.role === "owner" || user.role === "chemist");
+
+if (!canConsult) {
+  document.getElementById("consultation").classList.add("hidden");
+  document.getElementById("navConsultation").classList.add("hidden");
+}
+if (!canPharmacy) {
+  document.getElementById("inventory").classList.add("hidden");
+  document.getElementById("billing").classList.add("hidden");
+  document.getElementById("navInventory").classList.add("hidden");
+  document.getElementById("navBilling").classList.add("hidden");
+}
+
 var appointments = [];
-var consultations = [];
+var patients = [];
 var medicines = [];
-var nextConsultationId = 1;
-var nextMedicineId = 1;
 
-// Doctor Consultation page elements
-var consultationForm = document.getElementById("consultationForm");
-var consultationAppointment = document.getElementById("consultationAppointment");
-var consultationPatientDetails = document.getElementById("consultationPatientDetails");
-var consultationDiagnosis = document.getElementById("consultationDiagnosis");
-var consultationPrescription = document.getElementById("consultationPrescription");
-var consultationFollowUp = document.getElementById("consultationFollowUp");
-var consultationMessage = document.getElementById("consultationMessage");
+async function loadConsultationData() {
+  if (!canConsult) {
+    return;
+  }
+  var appointmentData = await api("/api/appointments?status=booked");
+  appointments = appointmentData.appointments;
+  if (user.role !== "chemist") {
+    try {
+      var patientData = await api("/api/patients");
+      patients = patientData.patients;
+    } catch (_error) {
+      patients = [];
+    }
+  }
 
-// Patient detail elements
-var detailName = document.getElementById("detailName");
-var detailAge = document.getElementById("detailAge");
-var detailGender = document.getElementById("detailGender");
-var detailBloodGroup = document.getElementById("detailBloodGroup");
-var detailAllergies = document.getElementById("detailAllergies");
-var detailMedicalHistory = document.getElementById("detailMedicalHistory");
+  var select = document.getElementById("consultationAppointment");
+  select.innerHTML = '<option value="">Select an appointment</option>';
+  appointments.forEach(function addAppointment(item) {
+    var option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.patientName + " - " + item.doctorName + " - " + item.date;
+    select.appendChild(option);
+  });
 
-// Medicine Inventory page elements
-var medicineForm = document.getElementById("medicineForm");
-var medicineName = document.getElementById("medicineName");
-var medicineStock = document.getElementById("medicineStock");
-var medicinePrice = document.getElementById("medicinePrice");
-var medicineMessage = document.getElementById("medicineMessage");
-var medicineTableBody = document.getElementById("medicineTableBody");
-
-// Billing page elements
-var billingForm = document.getElementById("billingForm");
-var billMedicineSelect = document.getElementById("billMedicineSelect");
-var billMedicineName = document.getElementById("billMedicineName");
-var billQuantity = document.getElementById("billQuantity");
-var billPrice = document.getElementById("billPrice");
-var billingMessage = document.getElementById("billingMessage");
-var simpleBill = document.getElementById("simpleBill");
-var billDisplayMedicine = document.getElementById("billDisplayMedicine");
-var billDisplayQuantity = document.getElementById("billDisplayQuantity");
-var billDisplayPrice = document.getElementById("billDisplayPrice");
-var billDisplayTotal = document.getElementById("billDisplayTotal");
-
-function showServiceMessage(messageElement, message, isError) {
-  messageElement.textContent = message;
-
-  if (isError) {
-    messageElement.className = "service-message error full-width";
+  var consults = await api("/api/consultations");
+  var body = document.getElementById("consultationTableBody");
+  if (consults.consultations.length === 0) {
+    body.innerHTML = emptyRow(5, "No consultations saved yet.");
   } else {
-    messageElement.className = "service-message success full-width";
+    body.innerHTML = consults.consultations
+      .map(function mapConsult(item) {
+        return (
+          "<tr><td>" +
+          escapeHtml(item.patientName) +
+          "</td><td>" +
+          escapeHtml(item.doctorName) +
+          "</td><td>" +
+          escapeHtml(item.diagnosis) +
+          "</td><td>" +
+          escapeHtml(item.prescription) +
+          "</td><td>" +
+          escapeHtml(item.followUpDate) +
+          "</td></tr>"
+        );
+      })
+      .join("");
   }
 }
 
 function findPatient(patientId) {
-  for (var index = 0; index < patients.length; index++) {
-    if (String(patients[index].id) === String(patientId)) {
-      return patients[index];
-    }
-  }
-
-  return null;
+  return patients.find(function match(item) {
+    return String(item.id) === String(patientId);
+  });
 }
 
 function findAppointment(appointmentId) {
-  for (var index = 0; index < appointments.length; index++) {
-    if (String(appointments[index].id) === String(appointmentId)) {
-      return appointments[index];
-    }
-  }
-
-  return null;
+  return appointments.find(function match(item) {
+    return String(item.id) === String(appointmentId);
+  });
 }
 
-function findMedicine(medicineId) {
-  for (var index = 0; index < medicines.length; index++) {
-    if (String(medicines[index].id) === String(medicineId)) {
-      return medicines[index];
-    }
-  }
-
-  return null;
-}
-
-// Load patients and appointments created on the other pages.
-function loadConsultationData() {
-  var savedPatients = localStorage.getItem("clinicPatients");
-  var savedAppointments = localStorage.getItem("clinicAppointments");
-  var savedConsultations = localStorage.getItem("clinicConsultations");
-
-  if (savedPatients !== null) {
-    patients = JSON.parse(savedPatients);
-  }
-
-  if (savedAppointments !== null) {
-    appointments = JSON.parse(savedAppointments);
-  }
-
-  if (savedConsultations !== null) {
-    consultations = JSON.parse(savedConsultations);
-  }
-
-  for (var index = 0; index < consultations.length; index++) {
-    if (consultations[index].id >= nextConsultationId) {
-      nextConsultationId = consultations[index].id + 1;
-    }
-  }
-
-  for (var appointmentIndex = 0; appointmentIndex < appointments.length; appointmentIndex++) {
-    var appointment = appointments[appointmentIndex];
-    var appointmentOption = document.createElement("option");
-    appointmentOption.value = appointment.id;
-    appointmentOption.textContent = appointment.patientName + " - " + appointment.doctorName + " - " + appointment.date;
-    consultationAppointment.appendChild(appointmentOption);
-  }
-}
-
-// Show patient information when an appointment is selected.
-function showSelectedPatient() {
-  var selectedAppointment = findAppointment(consultationAppointment.value);
-
-  if (selectedAppointment === null) {
-    consultationPatientDetails.className = "consultation-patient-details full-width hidden";
+document.getElementById("consultationAppointment").addEventListener("change", function showSelectedPatient() {
+  var appointment = findAppointment(this.value);
+  var box = document.getElementById("consultationPatientDetails");
+  if (!appointment) {
+    box.classList.add("hidden");
     return;
   }
-
-  var selectedPatient = findPatient(selectedAppointment.patientId);
-
-  if (selectedPatient === null) {
-    showServiceMessage(consultationMessage, "Patient details could not be found.", true);
-    consultationPatientDetails.className = "consultation-patient-details full-width hidden";
+  var patient = findPatient(appointment.patientId);
+  if (!patient) {
+    setMessage(document.getElementById("consultationMessage"), "Patient details could not be found.", true);
+    box.classList.add("hidden");
     return;
   }
+  document.getElementById("detailName").textContent = patient.name;
+  document.getElementById("detailAge").textContent = patient.age;
+  document.getElementById("detailGender").textContent = patient.gender;
+  document.getElementById("detailBloodGroup").textContent = patient.blood_group;
+  document.getElementById("detailAllergies").textContent = patient.allergies;
+  document.getElementById("detailMedicalHistory").textContent = patient.medical_history;
+  box.classList.remove("hidden");
+});
 
-  detailName.textContent = selectedPatient.name;
-  detailAge.textContent = selectedPatient.age;
-  detailGender.textContent = selectedPatient.gender;
-  detailBloodGroup.textContent = selectedPatient.bloodGroup;
-  detailAllergies.textContent = selectedPatient.allergies;
-  detailMedicalHistory.textContent = selectedPatient.medicalHistory;
-  consultationPatientDetails.className = "consultation-patient-details full-width";
-  consultationMessage.textContent = "";
-}
-
-// Save one completed consultation in localStorage.
-function saveConsultation(event) {
+document.getElementById("consultationForm").addEventListener("submit", async function saveConsultation(event) {
   event.preventDefault();
-
-  var selectedAppointment = findAppointment(consultationAppointment.value);
-  var diagnosis = consultationDiagnosis.value.trim();
-  var prescription = consultationPrescription.value.trim();
-  var followUpDate = consultationFollowUp.value;
-
-  if (selectedAppointment === null || diagnosis === "" || prescription === "" || followUpDate === "") {
-    showServiceMessage(consultationMessage, "Please complete all consultation details.", true);
-    return;
+  try {
+    await api("/api/consultations", {
+      method: "POST",
+      body: {
+        appointmentId: Number(document.getElementById("consultationAppointment").value),
+        diagnosis: document.getElementById("consultationDiagnosis").value.trim(),
+        prescription: document.getElementById("consultationPrescription").value.trim(),
+        followUpDate: document.getElementById("consultationFollowUp").value
+      }
+    });
+    document.getElementById("consultationForm").reset();
+    document.getElementById("consultationPatientDetails").classList.add("hidden");
+    setMessage(document.getElementById("consultationMessage"), "Consultation saved.", false);
+    loadConsultationData();
+  } catch (error) {
+    setMessage(document.getElementById("consultationMessage"), error.message, true);
   }
+});
 
-  var selectedPatient = findPatient(selectedAppointment.patientId);
-
-  if (selectedPatient === null) {
-    showServiceMessage(consultationMessage, "Patient details could not be found.", true);
-    return;
+document.getElementById("aiButton").addEventListener("click", async function generateAi() {
+  var resultBox = document.getElementById("aiResult");
+  resultBox.classList.add("hidden");
+  try {
+    var result = await api("/api/ai/symptom-summary", {
+      method: "POST",
+      body: {
+        symptoms: document.getElementById("aiSymptoms").value.trim(),
+        relevantHistory: document.getElementById("aiHistory").value.trim()
+      }
+    });
+    resultBox.classList.remove("hidden");
+    resultBox.innerHTML =
+      "<p><strong>AI-generated — clinician review required</strong></p>" +
+      "<p>" + escapeHtml(result.summary) + "</p>" +
+      "<p class='muted'>" + escapeHtml(result.disclaimer) + "</p>";
+    setMessage(document.getElementById("aiMessage"), "Summary generated.", false);
+  } catch (error) {
+    setMessage(document.getElementById("aiMessage"), error.message, true);
   }
+});
 
-  var newConsultation = {
-    id: nextConsultationId,
-    appointmentId: selectedAppointment.id,
-    patientId: selectedPatient.id,
-    patientName: selectedPatient.name,
-    doctorName: selectedAppointment.doctorName,
-    diagnosis: diagnosis,
-    prescription: prescription,
-    followUpDate: followUpDate
-  };
-
-  consultations.push(newConsultation);
-  nextConsultationId = nextConsultationId + 1;
-  localStorage.setItem("clinicConsultations", JSON.stringify(consultations));
-
-  consultationForm.reset();
-  consultationPatientDetails.className = "consultation-patient-details full-width hidden";
-  showServiceMessage(consultationMessage, "Consultation saved successfully.", false);
-}
-
-// Load medicines saved in the browser.
-function loadMedicines() {
-  var savedMedicines = localStorage.getItem("clinicMedicines");
-
-  if (savedMedicines !== null) {
-    medicines = JSON.parse(savedMedicines);
-  }
-
-  for (var index = 0; index < medicines.length; index++) {
-    if (medicines[index].id >= nextMedicineId) {
-      nextMedicineId = medicines[index].id + 1;
-    }
-  }
-}
-
-function addMedicineTableCell(row, value) {
-  var cell = document.createElement("td");
-  cell.textContent = value;
-  row.appendChild(cell);
-}
-
-// Display medicines and show a warning when stock is below 10.
 function displayMedicines() {
-  medicineTableBody.textContent = "";
-
+  var body = document.getElementById("medicineTableBody");
+  var select = document.getElementById("billMedicineSelect");
   if (medicines.length === 0) {
-    var emptyRow = document.createElement("tr");
-    var emptyCell = document.createElement("td");
-    emptyCell.colSpan = 4;
-    emptyCell.className = "empty-table-message";
-    emptyCell.textContent = "No medicines found.";
-    emptyRow.appendChild(emptyCell);
-    medicineTableBody.appendChild(emptyRow);
-    return;
+    body.innerHTML = emptyRow(6, "No medicines found.");
+  } else {
+    body.innerHTML = medicines
+      .map(function mapMedicine(item) {
+        return (
+          "<tr><td>" +
+          escapeHtml(item.name) +
+          "</td><td>" +
+          escapeHtml(item.batch) +
+          "</td><td>" +
+          escapeHtml(item.expiry) +
+          "</td><td>" +
+          escapeHtml(item.stock) +
+          "</td><td>Rs. " +
+          Number(item.price).toFixed(2) +
+          "</td><td>" +
+          statusBadge(item.status) +
+          "</td></tr>"
+        );
+      })
+      .join("");
   }
 
-  for (var index = 0; index < medicines.length; index++) {
-    var medicine = medicines[index];
-    var row = document.createElement("tr");
-
-    addMedicineTableCell(row, medicine.name);
-    addMedicineTableCell(row, medicine.stock);
-    addMedicineTableCell(row, "Rs. " + Number(medicine.price).toFixed(2));
-
-    var statusCell = document.createElement("td");
-
-    if (Number(medicine.stock) < 10) {
-      statusCell.textContent = "Low Stock";
-      statusCell.className = "low-stock";
-    } else {
-      statusCell.textContent = "In Stock";
-      statusCell.className = "in-stock";
-    }
-
-    row.appendChild(statusCell);
-    medicineTableBody.appendChild(row);
-  }
+  select.innerHTML = '<option value="">Select from inventory</option>';
+  medicines.forEach(function addMedicine(item) {
+    var option = document.createElement("option");
+    option.value = item.id;
+    option.textContent = item.name + " / " + item.batch + " (" + item.stock + " left)";
+    select.appendChild(option);
+  });
 }
 
-// Refresh the medicine list used by Billing.
-function displayBillingMedicineOptions() {
-  billMedicineSelect.textContent = "";
-
-  var firstOption = document.createElement("option");
-  firstOption.value = "";
-  firstOption.textContent = "Select from inventory";
-  billMedicineSelect.appendChild(firstOption);
-
-  for (var index = 0; index < medicines.length; index++) {
-    var medicineOption = document.createElement("option");
-    medicineOption.value = medicines[index].id;
-    medicineOption.textContent = medicines[index].name;
-    billMedicineSelect.appendChild(medicineOption);
-  }
-}
-
-// Add a medicine to the inventory array and save it.
-function addMedicine(event) {
-  event.preventDefault();
-
-  var name = medicineName.value.trim();
-  var stock = medicineStock.value;
-  var price = medicinePrice.value;
-
-  if (name === "" || stock === "" || price === "") {
-    showServiceMessage(medicineMessage, "Please complete all medicine details.", true);
+async function loadMedicines() {
+  if (!canPharmacy && user.role !== "doctor") {
     return;
   }
-
-  if (Number(stock) < 0 || Number(price) < 0) {
-    showServiceMessage(medicineMessage, "Stock and price cannot be negative.", true);
+  if (!canPharmacy) {
     return;
   }
-
-  var newMedicine = {
-    id: nextMedicineId,
-    name: name,
-    stock: Number(stock),
-    price: Number(price)
-  };
-
-  medicines.push(newMedicine);
-  nextMedicineId = nextMedicineId + 1;
-  localStorage.setItem("clinicMedicines", JSON.stringify(medicines));
-
-  medicineForm.reset();
+  var data = await api("/api/medicines");
+  medicines = data.medicines;
   displayMedicines();
-  displayBillingMedicineOptions();
-  showServiceMessage(medicineMessage, "Medicine added successfully.", false);
 }
 
-// Fill the billing price when an inventory medicine is selected.
-function selectBillingMedicine() {
-  var selectedMedicine = findMedicine(billMedicineSelect.value);
-
-  if (selectedMedicine === null) {
+async function loadBills() {
+  if (!canPharmacy) {
     return;
   }
-
-  billMedicineName.value = "";
-  billPrice.value = selectedMedicine.price;
-}
-
-// Use the typed medicine name instead of a previous selection.
-function enterBillingMedicine() {
-  if (billMedicineName.value.trim() !== "") {
-    billMedicineSelect.value = "";
+  var data = await api("/api/bills");
+  var body = document.getElementById("billsTableBody");
+  if (data.bills.length === 0) {
+    body.innerHTML = emptyRow(4, "No bills yet.");
+    return;
   }
+  body.innerHTML = data.bills
+    .map(function mapBill(item) {
+      return (
+        "<tr><td>" +
+        escapeHtml(item.medicine_name) +
+        "</td><td>" +
+        escapeHtml(item.quantity) +
+        "</td><td>Rs. " +
+        Number(item.total).toFixed(2) +
+        "</td><td>" +
+        escapeHtml(item.created_at) +
+        "</td></tr>"
+      );
+    })
+    .join("");
 }
 
-// Calculate quantity multiplied by price and display a basic bill.
-function calculateBill(event) {
+document.getElementById("medicineForm").addEventListener("submit", async function addMedicine(event) {
   event.preventDefault();
-
-  var selectedMedicine = findMedicine(billMedicineSelect.value);
-  var enteredMedicineName = billMedicineName.value.trim();
-  var finalMedicineName = enteredMedicineName;
-  var quantity = Number(billQuantity.value);
-  var price = Number(billPrice.value);
-
-  if (selectedMedicine !== null) {
-    finalMedicineName = selectedMedicine.name;
+  try {
+    await api("/api/medicines", {
+      method: "POST",
+      body: {
+        name: document.getElementById("medicineName").value.trim(),
+        batch: document.getElementById("medicineBatch").value.trim(),
+        expiry: document.getElementById("medicineExpiry").value,
+        stock: Number(document.getElementById("medicineStock").value),
+        price: Number(document.getElementById("medicinePrice").value)
+      }
+    });
+    document.getElementById("medicineForm").reset();
+    setMessage(document.getElementById("medicineMessage"), "Medicine batch added.", false);
+    await loadMedicines();
+  } catch (error) {
+    setMessage(document.getElementById("medicineMessage"), error.message, true);
   }
+});
 
-  if (finalMedicineName === "" || billQuantity.value === "" || billPrice.value === "") {
-    showServiceMessage(billingMessage, "Please enter the medicine, quantity, and price.", true);
-    simpleBill.className = "simple-bill hidden";
-    return;
+document.getElementById("billingForm").addEventListener("submit", async function createBill(event) {
+  event.preventDefault();
+  try {
+    var result = await api("/api/bills", {
+      method: "POST",
+      body: {
+        medicineId: Number(document.getElementById("billMedicineSelect").value),
+        quantity: Number(document.getElementById("billQuantity").value)
+      }
+    });
+    document.getElementById("billDisplayMedicine").textContent = result.bill.medicine_name;
+    document.getElementById("billDisplayQuantity").textContent = result.bill.quantity;
+    document.getElementById("billDisplayPrice").textContent = "Rs. " + Number(result.bill.unit_price).toFixed(2);
+    document.getElementById("billDisplayTotal").textContent = "Rs. " + Number(result.bill.total).toFixed(2);
+    document.getElementById("simpleBill").classList.remove("hidden");
+    setMessage(document.getElementById("billingMessage"), "Bill saved and stock updated.", false);
+    await loadMedicines();
+    await loadBills();
+  } catch (error) {
+    setMessage(document.getElementById("billingMessage"), error.message, true);
   }
+});
 
-  if (quantity <= 0 || price < 0) {
-    showServiceMessage(billingMessage, "Enter a valid quantity and price.", true);
-    simpleBill.className = "simple-bill hidden";
-    return;
+async function start() {
+  try {
+    await loadConsultationData();
+    await loadMedicines();
+    await loadBills();
+  } catch (error) {
+    setMessage(document.getElementById("consultationMessage"), error.message, true);
   }
-
-  var total = quantity * price;
-
-  billDisplayMedicine.textContent = finalMedicineName;
-  billDisplayQuantity.textContent = quantity;
-  billDisplayPrice.textContent = "Rs. " + price.toFixed(2);
-  billDisplayTotal.textContent = "Rs. " + total.toFixed(2);
-  simpleBill.className = "simple-bill";
-  showServiceMessage(billingMessage, "Bill calculated successfully.", false);
 }
 
-consultationAppointment.addEventListener("change", showSelectedPatient);
-consultationForm.addEventListener("submit", saveConsultation);
-medicineForm.addEventListener("submit", addMedicine);
-billMedicineSelect.addEventListener("change", selectBillingMedicine);
-billMedicineName.addEventListener("input", enterBillingMedicine);
-billingForm.addEventListener("submit", calculateBill);
-
-loadConsultationData();
-loadMedicines();
-displayMedicines();
-displayBillingMedicineOptions();
+if (user) {
+  start();
+}

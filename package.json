@@ -1,0 +1,24 @@
+{
+  "name": "careflow-smart-clinic",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CareFlow — Smart Clinic Management System",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test tests/*.test.js",
+    "lint": "node --check server/index.js && node --check server/app.js && node --check server/db.js && node --check server/ai.js && node --check js/api.js && node --check js/shell.js && node --check js/login.js && node --check js/dashboard.js && node --check js/patients.js && node --check js/appointments.js && node --check js/clinic.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.2",
+    "cors": "^2.8.5",
+    "dotenv": "^16.6.1",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.2"
+  }
+}
