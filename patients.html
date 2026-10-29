@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CareFlow — Patients</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="app-page">
+    <div class="page-intro">
+      <div>
+        <p class="eyebrow">Records</p>
+        <h1>Patient management</h1>
+        <p class="muted">Register, search, and update clinic patients.</p>
+      </div>
+    </div>
+
+    <section class="panel">
+      <h2 id="formTitle">Add new patient</h2>
+      <form id="patientForm" class="patient-form" novalidate>
+        <div class="form-group">
+          <label for="patientName">Name</label>
+          <input id="patientName" type="text" placeholder="Enter patient name">
+        </div>
+        <div class="form-group">
+          <label for="patientAge">Age</label>
+          <input id="patientAge" type="number" min="1" max="120" placeholder="Enter age">
+        </div>
+        <div class="form-group">
+          <label for="patientGender">Gender</label>
+          <select id="patientGender">
+            <option value="">Select gender</option>
+            <option value="Male">Male</option>
+            <option value="Female">Female</option>
+            <option value="Other">Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="patientPhone">Phone</label>
+          <input id="patientPhone" type="tel" placeholder="Digits only">
+        </div>
+        <div class="form-group">
+          <label for="patientBloodGroup">Blood group</label>
+          <select id="patientBloodGroup">
+            <option value="">Select blood group</option>
+            <option value="A+">A+</option>
+            <option value="A-">A-</option>
+            <option value="B+">B+</option>
+            <option value="B-">B-</option>
+            <option value="AB+">AB+</option>
+            <option value="AB-">AB-</option>
+            <option value="O+">O+</option>
+            <option value="O-">O-</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="patientAllergies">Allergies</label>
+          <input id="patientAllergies" type="text" placeholder="Enter allergies or None">
+        </div>
+        <div class="form-group full-width">
+          <label for="patientHistory">Medical history</label>
+          <textarea id="patientHistory" rows="3" placeholder="Enter brief medical history"></textarea>
+        </div>
+        <p id="patientMessage" class="patient-message full-width" aria-live="polite"></p>
+        <div class="form-actions full-width">
+          <button id="savePatientButton" type="submit">Add patient</button>
+          <button id="cancelEditButton" class="secondary-button hidden" type="button">Cancel edit</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="page-intro">
+        <h2>All patients</h2>
+        <label class="search-box" for="patientSearch">
+          <span class="muted">Search by name or phone</span>
+          <input id="patientSearch" type="search" placeholder="Type to search">
+        </label>
+      </div>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Age</th>
+              <th>Gender</th>
+              <th>Phone</th>
+              <th>Blood group</th>
+              <th>Allergies</th>
+              <th>History</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="patientTableBody"></tbody>
+        </table>
+      </div>
+      <div class="pagination-controls">
+        <button id="previousPatients" class="secondary-button" type="button">Previous</button>
+        <span id="patientPageLabel" class="muted">Page 1</span>
+        <button id="nextPatients" class="secondary-button" type="button">Next</button>
+      </div>
+    </section>
+
+    <section id="documentsPanel" class="panel hidden">
+      <div class="page-intro">
+        <div>
+          <h2>Patient documents</h2>
+          <p id="documentsPatientName" class="muted"></p>
+        </div>
+        <button id="closeDocumentsButton" class="secondary-button" type="button">Close</button>
+      </div>
+      <form id="documentForm" class="clinic-form">
+        <input id="documentPatientId" type="hidden">
+        <div class="form-group">
+          <label for="patientDocument">Report or referral (PDF, JPEG, PNG; up to 10 MB)</label>
+          <input id="patientDocument" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required>
+        </div>
+        <div class="form-group">
+          <label for="documentAppointmentId">Related appointment ID (optional)</label>
+          <input id="documentAppointmentId" type="text" maxlength="24">
+        </div>
+        <progress id="documentUploadProgress" class="full-width hidden" max="100" value="0"></progress>
+        <p id="documentMessage" class="service-message full-width" aria-live="polite"></p>
+        <div class="form-actions full-width"><button type="submit">Upload document</button></div>
+      </form>
+      <div class="table-wrapper">
+        <table>
+          <thead><tr><th>File</th><th>Type</th><th>Uploaded</th><th>Download</th></tr></thead>
+          <tbody id="documentsTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/shell.js"></script>
+  <script src="js/patients.js"></script>
+</body>
+</html>

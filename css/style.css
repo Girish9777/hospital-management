@@ -1,0 +1,538 @@
+:root {
+  --bg: #f3f6f8;
+  --panel: #ffffff;
+  --ink: #17323a;
+  --muted: #5d7278;
+  --line: #d7e3e4;
+  --brand: #0f766e;
+  --brand-dark: #0b5c56;
+  --brand-soft: #e7f6f4;
+  --alert: #b42318;
+  --ok: #067647;
+  --warn: #b54708;
+  --shadow: 0 10px 30px rgba(15, 55, 58, 0.08);
+  --radius: 14px;
+  --sidebar: 260px;
+  --font: "Segoe UI", "Avenir Next", Calibri, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  font-family: var(--font);
+  color: var(--ink);
+  background: var(--bg);
+}
+
+a {
+  color: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at top right, #d7f4ef, transparent 28%),
+    linear-gradient(180deg, #f7fbfb, #eef4f5);
+}
+
+.login-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 36px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+}
+
+.clinic-heading {
+  margin-bottom: 24px;
+}
+
+.clinic-label,
+.page-label,
+.eyebrow {
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+h1 {
+  margin: 8px 0;
+  font-size: 30px;
+}
+
+.clinic-heading p:last-child,
+.muted {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.form-group {
+  margin-bottom: 16px;
+}
+
+label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  outline: 3px solid #cdebE8;
+  border-color: var(--brand);
+}
+
+textarea {
+  resize: vertical;
+  min-height: 84px;
+}
+
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 14px;
+  background: var(--brand);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover {
+  background: var(--brand-dark);
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.ghost-button,
+.secondary-button {
+  background: #eef3f4;
+  color: var(--ink);
+}
+
+.ghost-button:hover,
+.secondary-button:hover {
+  background: #dfe7e9;
+}
+
+.login-message,
+.patient-message,
+.appointment-message,
+.service-message {
+  min-height: 18px;
+  margin-bottom: 12px;
+  font-size: 14px;
+}
+
+.login-message,
+.error {
+  color: var(--alert);
+}
+
+.success {
+  color: var(--ok);
+}
+
+.demo-note {
+  margin-top: 18px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.app-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: var(--sidebar) 1fr;
+}
+
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding: 22px 18px;
+  background: #10272c;
+  color: #e8f3f4;
+}
+
+.brand {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.brand-mark {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--brand);
+  font-weight: 800;
+}
+
+.brand p,
+.user-role {
+  color: #9db3b8;
+  font-size: 13px;
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nav-link {
+  padding: 10px 12px;
+  border-radius: 10px;
+  color: #d5e6e8;
+  text-decoration: none;
+}
+
+.nav-link:hover,
+.nav-link.active {
+  background: #1b3c43;
+  color: #fff;
+}
+
+.sidebar-user {
+  margin-top: auto;
+}
+
+.user-name {
+  font-weight: 700;
+}
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.menu-toggle {
+  display: none;
+}
+
+.app-content {
+  padding: 24px;
+}
+
+.app-page {
+  width: min(1120px, 100%);
+  margin: 0 auto;
+}
+
+.page-intro {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: end;
+  margin-bottom: 22px;
+}
+
+.panel {
+  margin-bottom: 22px;
+  padding: 22px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.panel h2 {
+  margin-bottom: 16px;
+}
+
+.grid-2,
+.patient-form,
+.appointment-form,
+.clinic-form,
+.medicine-form {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0 16px;
+}
+
+.medicine-form {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.full-width {
+  grid-column: 1 / -1;
+}
+
+.form-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.form-actions button {
+  width: auto;
+  min-width: 132px;
+}
+
+.table-wrapper {
+  overflow-x: auto;
+}
+
+.pagination-controls {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.inventory-update {
+  margin: 18px 0;
+  padding: 18px;
+  box-shadow: none;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+th,
+td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: #466066;
+  background: #f5fafb;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.table-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.table-actions button,
+.appointment-delete-button {
+  width: auto;
+  padding: 7px 10px;
+  font-size: 13px;
+}
+
+.edit-button {
+  background: #215f7a;
+}
+
+.delete-button {
+  background: #b42318;
+}
+
+.empty-table-message {
+  padding: 28px !important;
+  color: var(--muted);
+  text-align: center !important;
+}
+
+.dashboard-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.dashboard-card {
+  padding: 18px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.dashboard-card h3 {
+  margin-bottom: 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.dashboard-number {
+  font-size: 30px;
+  font-weight: 800;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  gap: 16px;
+}
+
+.badge {
+  display: inline-flex;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.badge-ok {
+  background: #e7f8ef;
+  color: var(--ok);
+}
+
+.badge-warn {
+  background: #fff4e5;
+  color: var(--warn);
+}
+
+.badge-alert {
+  background: #fde8e6;
+  color: var(--alert);
+}
+
+.consultation-patient-details {
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+}
+
+.patient-detail-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px 16px;
+}
+
+.simple-bill {
+  max-width: 420px;
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #f8fbfb;
+}
+
+.simple-bill p {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ai-box {
+  padding: 16px;
+  border-radius: 12px;
+  background: #f7f4ee;
+  border: 1px solid #eadfcb;
+}
+
+.ai-box strong {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.clinic-section-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.clinic-section-nav a {
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--line);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+@media (max-width: 960px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    display: none;
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: min(280px, 86vw);
+    z-index: 20;
+  }
+
+  .sidebar-open .sidebar {
+    display: flex;
+  }
+
+  .menu-toggle {
+    display: inline-flex;
+  }
+
+  .dashboard-cards,
+  .split,
+  .grid-2,
+  .patient-form,
+  .appointment-form,
+  .clinic-form,
+  .medicine-form,
+  .patient-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .page-intro {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

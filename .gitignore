@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+coverage/
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+careflow-private-uploads/
+private-uploads/
+*.log
+.DS_Store
+Thumbs.db

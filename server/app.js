@@ -1,0 +1,152 @@
+const os = require("node:os");
+const path = require("node:path");
+const express = require("express");
+const cors = require("cors");
+const helmet = require("helmet");
+const cookieParser = require("cookie-parser");
+const rateLimit = require("express-rate-limit");
+const mongoose = require("mongoose");
+const { z } = require("zod");
+const { generateSymptomSummary } = require("./ai");
+const { createAuth } = require("./middleware/auth");
+const { authorize, protect } = require("./middleware/routeAuth");
+const { errorHandler, notFound } = require("./middleware/errors");
+const models = require("./models");
+const { createAuthRouter, createUsersRouter } = require("./routes/auth");
+const patientRoutes = require("./routes/patients");
+const appointmentRoutes = require("./routes/appointments");
+const doctorRoutes = require("./routes/doctors");
+const prescriptionRoutes = require("./routes/prescriptions");
+const consultationRoutes = require("./routes/consultations");
+const inventoryRoutes = require("./routes/inventory");
+const dashboardRoutes = require("./routes/dashboard");
+const documentRoutes = require("./routes/documents");
+
+function createApp(options) {
+  const jwtSecret = options.jwtSecret;
+  if (typeof jwtSecret !== "string" || Buffer.byteLength(jwtSecret) < 32) {
+    throw new Error("JWT_SECRET must be supplied and contain at least 32 bytes.");
+  }
+  const isProduction = options.isProduction === undefined
+    ? process.env.NODE_ENV === "production"
+    : Boolean(options.isProduction);
+  const staticRoot = path.resolve(__dirname, "..");
+  const uploadDirectory = path.resolve(
+    options.uploadDirectory || process.env.UPLOAD_DIR || path.join(os.tmpdir(), "careflow-private-uploads")
+  );
+  const relativeUploadPath = path.relative(staticRoot, uploadDirectory);
+  const uploadIsPublic = relativeUploadPath === "" ||
+    (!path.isAbsolute(relativeUploadPath) &&
+      relativeUploadPath !== ".." &&
+      !relativeUploadPath.startsWith(".." + path.sep));
+  if (uploadIsPublic) {
+    throw new Error("UPLOAD_DIR must be outside the publicly served application directory.");
+  }
+
+  const app = express();
+  const allowedOrigin = options.corsOrigin || process.env.FRONTEND_ORIGIN || false;
+  if (allowedOrigin) {
+    const parsedOrigin = new URL(allowedOrigin);
+    if (parsedOrigin.origin !== allowedOrigin) {
+      throw new Error("FRONTEND_ORIGIN must be a single origin without a path.");
+    }
+  }
+
+  const auth = createAuth({
+    models: models,
+    jwtSecret,
+    isProduction,
+    sameSite: options.sameSite || process.env.COOKIE_SAME_SITE || "strict",
+    accessTokenTtl: options.accessTokenTtl || process.env.ACCESS_TOKEN_TTL || "15m"
+  });
+  app.locals.auth = auth;
+  app.locals.models = models;
+  app.locals.uploadDirectory = uploadDirectory;
+
+  app.disable("x-powered-by");
+  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(cors({ origin: allowedOrigin, credentials: Boolean(allowedOrigin) }));
+  app.use(express.json({ limit: "100kb" }));
+  app.use(cookieParser());
+
+  const loginLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: options.loginLimit || 10,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many sign-in attempts. Try again later." }
+  });
+  const registrationLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: options.registrationLimit || 20,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Too many account-management requests. Try again later." }
+  });
+
+  app.use("/api", auth.requireCsrf);
+
+  app.get("/api/health", function health(_req, res) {
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(503).json({ status: "unavailable", service: "careflow" });
+    }
+    return res.json({ status: "ok", service: "careflow" });
+  });
+  app.get("/api/openapi.json", function apiSpecification(_req, res) {
+    return res.sendFile(path.join(staticRoot, "docs", "openapi.json"));
+  });
+
+  app.use("/api/auth", createAuthRouter({ auth, loginLimiter }));
+  app.use("/api/users", createUsersRouter({ registrationLimiter }));
+  app.use("/api/doctors", doctorRoutes);
+  app.use("/api/patients", patientRoutes);
+  app.use("/api/appointments", appointmentRoutes);
+  app.use("/api/prescriptions", prescriptionRoutes);
+  app.use("/api/consultations", consultationRoutes);
+  app.use("/api", inventoryRoutes);
+  app.use("/api/dashboard", dashboardRoutes);
+  app.use("/api/documents", documentRoutes);
+
+  const symptomSummarySchema = z.object({
+    symptoms: z.string().trim().min(10).max(2000),
+    relevantHistory: z.string().trim().max(2000).optional().default("")
+  }).strict();
+  app.post(
+    "/api/ai/symptom-summary",
+    protect,
+    authorize("owner", "doctor"),
+    async function aiSummary(req, res) {
+      const parsed = symptomSummarySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ error: "Enter reported symptoms. Do not include patient identifiers." });
+      }
+      const summary = await generateSymptomSummary(parsed.data);
+      return res.json(summary);
+    }
+  );
+
+  app.use("/api", notFound);
+  app.use(function blockSensitive(req, res, next) {
+    const requestPath = req.path.toLowerCase();
+    if (
+      requestPath.startsWith("/server") ||
+      requestPath.startsWith("/tests") ||
+      requestPath.startsWith("/node_modules") ||
+      requestPath.startsWith("/.git") ||
+      requestPath.startsWith("/data") ||
+      requestPath.startsWith("/docs") ||
+      requestPath === "/.env" ||
+      requestPath === "/package.json" ||
+      requestPath === "/package-lock.json"
+    ) {
+      return res.status(404).send("Not found.");
+    }
+    return next();
+  });
+  app.use(express.static(staticRoot, { dotfiles: "deny", index: "index.html" }));
+  app.use(errorHandler);
+
+  return app;
+}
+
+module.exports = { createApp };

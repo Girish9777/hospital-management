@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CareFlow — Appointments</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="app-page">
+    <div class="page-intro">
+      <div>
+        <p class="eyebrow">Scheduling</p>
+        <h1>Appointments</h1>
+        <p class="muted">Book, reschedule, complete, or cancel clinic visits.</p>
+      </div>
+    </div>
+
+    <section id="bookingPanel" class="panel">
+      <h2 id="appointmentFormTitle">Book an appointment</h2>
+      <form id="appointmentForm" class="appointment-form" novalidate>
+        <div id="bookingPatientGroup" class="form-group">
+          <label for="appointmentPatient">Patient</label>
+          <select id="appointmentPatient">
+            <option value="">Select a patient</option>
+          </select>
+        </div>
+        <div id="bookingDoctorGroup" class="form-group">
+          <label for="appointmentDoctor">Doctor</label>
+          <select id="appointmentDoctor">
+            <option value="">Select a doctor</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="appointmentDate">Date</label>
+          <input id="appointmentDate" type="date">
+        </div>
+        <div class="form-group">
+          <label for="appointmentTime">Time</label>
+          <input id="appointmentTime" type="time">
+        </div>
+        <div class="form-group full-width">
+          <label for="appointmentReason">Reason</label>
+          <textarea id="appointmentReason" rows="3" placeholder="Reason for the visit"></textarea>
+        </div>
+        <p id="appointmentMessage" class="appointment-message full-width" aria-live="polite"></p>
+        <div class="form-actions full-width">
+          <button id="appointmentSubmitButton" type="submit">Book appointment</button>
+          <button id="cancelRescheduleButton" class="secondary-button hidden" type="button">Stop rescheduling</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="panel">
+      <div class="page-intro">
+        <h2>Appointments</h2>
+        <label class="search-box" for="appointmentStatusFilter">
+          <span class="muted">Filter by status</span>
+          <select id="appointmentStatusFilter">
+            <option value="">All statuses</option>
+            <option value="booked">Booked</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+      </div>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>Patient</th>
+              <th>Doctor</th>
+              <th>When</th>
+              <th>Reason</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="appointmentTableBody"></tbody>
+        </table>
+      </div>
+      <div class="pagination-controls">
+        <button id="previousAppointments" class="secondary-button" type="button">Previous</button>
+        <span id="appointmentPageLabel" class="muted">Page 1</span>
+        <button id="nextAppointments" class="secondary-button" type="button">Next</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="js/api.js"></script>
+  <script src="js/shell.js"></script>
+  <script src="js/appointments.js"></script>
+</body>
+</html>

@@ -1,0 +1,478 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "CareFlow Clinic API",
+    "version": "1.0.0",
+    "description": "REST API for CareFlow. Authentication uses an HttpOnly session cookie and a CSRF header for state-changing requests. Roles and patient-record access are enforced by the server."
+  },
+  "servers": [
+    { "url": "http://localhost:3000" }
+  ],
+  "components": {
+    "securitySchemes": {
+      "sessionCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "careflow_session",
+        "description": "Production uses the __Host-careflow_session cookie name."
+      },
+      "csrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-CSRF-Token",
+        "description": "Use the token returned by GET /api/auth/csrf for state-changing requests."
+      }
+    },
+    "schemas": {
+      "Login": {
+        "type": "object",
+        "required": ["email", "password"],
+        "properties": {
+          "email": { "type": "string", "format": "email" },
+          "password": { "type": "string", "minLength": 1 }
+        },
+        "additionalProperties": false
+      },
+      "Patient": {
+        "type": "object",
+        "required": ["name", "age", "gender", "phone", "bloodGroup"],
+        "properties": {
+          "name": { "type": "string" },
+          "age": { "type": "integer", "minimum": 1, "maximum": 120 },
+          "gender": { "type": "string" },
+          "phone": { "type": "string" },
+          "bloodGroup": { "type": "string" },
+          "allergies": { "type": "string" },
+          "medicalHistory": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "Appointment": {
+        "type": "object",
+        "required": ["patientId", "doctorId", "date", "time", "reason"],
+        "properties": {
+          "patientId": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" },
+          "doctorId": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" },
+          "date": { "type": "string", "format": "date" },
+          "time": { "type": "string", "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$" },
+          "reason": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "Error": {
+        "type": "object",
+        "required": ["error"],
+        "properties": {
+          "error": { "type": "string" }
+        }
+      }
+    },
+    "parameters": {
+      "MongoId": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" }
+      }
+    }
+  },
+  "paths": {
+    "/api/health": {
+      "get": {
+        "summary": "Check API and database readiness",
+        "responses": {
+          "200": { "description": "API and MongoDB are available" },
+          "503": { "description": "MongoDB is unavailable" }
+        }
+      }
+    },
+    "/api/openapi.json": {
+      "get": {
+        "summary": "Get this OpenAPI document",
+        "responses": { "200": { "description": "OpenAPI 3.0 JSON document" } }
+      }
+    },
+    "/api/auth/csrf": {
+      "get": {
+        "summary": "Issue a CSRF token",
+        "responses": { "200": { "description": "Token returned and CSRF cookie set" } }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "summary": "Sign in with email and password",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Login" }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Public user returned and session cookie set" },
+          "400": { "description": "Invalid request" },
+          "401": { "description": "Incorrect credentials" },
+          "403": { "description": "CSRF token missing or invalid" },
+          "429": { "description": "Too many sign-in requests" }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "summary": "Revoke the current session",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Session revoked" },
+          "401": { "description": "Authentication required" },
+          "403": { "description": "CSRF token missing or invalid" }
+        }
+      }
+    },
+    "/api/auth/me": {
+      "get": {
+        "summary": "Get the current public user",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Current user" },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/auth/register": {
+      "post": {
+        "summary": "Create a staff account",
+        "description": "Owner only. There is no public registration.",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Staff account created" },
+          "400": { "description": "Invalid account details" },
+          "403": { "description": "Owner permission required" },
+          "409": { "description": "Email is already registered" }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "summary": "List staff accounts",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Public staff account details" },
+          "403": { "description": "Owner permission required" }
+        }
+      }
+    },
+    "/api/users/register": {
+      "post": {
+        "summary": "Create a staff account",
+        "description": "Owner-only alias for POST /api/auth/register.",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": { "201": { "description": "Staff account created" } }
+      }
+    },
+    "/api/users/{id}/status": {
+      "patch": {
+        "summary": "Activate or deactivate a staff account",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "responses": {
+          "200": { "description": "Staff status updated" },
+          "400": { "description": "Invalid ID or status" },
+          "403": { "description": "Owner permission required" },
+          "404": { "description": "Staff account not found" },
+          "409": { "description": "The last active owner cannot be deactivated" }
+        }
+      }
+    },
+    "/api/doctors": {
+      "get": {
+        "summary": "List active doctors",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Doctor directory" },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/patients": {
+      "get": {
+        "summary": "Search and list patients",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": { "description": "Visible patient records and pagination" },
+          "403": { "description": "Role cannot access patient records" }
+        }
+      },
+      "post": {
+        "summary": "Register a patient",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/Patient" } }
+          }
+        },
+        "responses": {
+          "201": { "description": "Patient created" },
+          "400": { "description": "Invalid patient fields" },
+          "403": { "description": "Owner or receptionist permission required" },
+          "409": { "description": "Phone number already registered" }
+        }
+      }
+    },
+    "/api/patients/{id}": {
+      "get": {
+        "summary": "Get a patient record",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "responses": {
+          "200": { "description": "Patient record" },
+          "404": { "description": "Patient not found or not assigned to the doctor" }
+        }
+      },
+      "put": {
+        "summary": "Update patient details",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Patient" } } }
+        },
+        "responses": {
+          "200": { "description": "Patient updated" },
+          "400": { "description": "Invalid patient details" },
+          "404": { "description": "Patient not found" }
+        }
+      },
+      "delete": {
+        "summary": "Archive a patient without deleting clinical history",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "responses": {
+          "200": { "description": "Patient archived" },
+          "403": { "description": "Owner permission required" },
+          "404": { "description": "Patient not found" }
+        }
+      }
+    },
+    "/api/appointments": {
+      "get": {
+        "summary": "List and filter appointments",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "name": "status", "in": "query", "schema": { "type": "string", "enum": ["booked", "completed", "cancelled"] } },
+          { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100 } }
+        ],
+        "responses": {
+          "200": { "description": "Appointments visible to the current user" },
+          "403": { "description": "Role cannot access appointments" }
+        }
+      },
+      "post": {
+        "summary": "Book an appointment",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Appointment" } } }
+        },
+        "responses": {
+          "201": { "description": "Appointment created" },
+          "400": { "description": "Invalid appointment details" },
+          "404": { "description": "Patient or doctor not found" },
+          "409": { "description": "Doctor time conflict" }
+        }
+      }
+    },
+    "/api/appointments/{id}": {
+      "get": {
+        "summary": "Get an appointment",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "responses": {
+          "200": { "description": "Appointment record" },
+          "404": { "description": "Appointment not found or not assigned to the doctor" }
+        }
+      },
+      "patch": {
+        "summary": "Reschedule or change appointment status",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "responses": {
+          "200": { "description": "Appointment updated" },
+          "400": { "description": "Invalid update or status transition" },
+          "404": { "description": "Appointment not found" },
+          "409": { "description": "Appointment time conflict" }
+        }
+      }
+    },
+    "/api/prescriptions": {
+      "get": {
+        "summary": "List prescriptions",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Prescriptions visible to the current doctor or owner" },
+          "403": { "description": "Role cannot access prescriptions" }
+        }
+      },
+      "post": {
+        "summary": "Create a prescription for an appointment",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Prescription created" },
+          "400": { "description": "Invalid prescription details" },
+          "404": { "description": "Appointment not found or not assigned to the doctor" },
+          "409": { "description": "Prescription already exists for the appointment" }
+        }
+      }
+    },
+    "/api/consultations": {
+      "get": {
+        "summary": "List consultation and prescription records",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Consultation records" },
+          "403": { "description": "Role cannot access consultations" }
+        }
+      },
+      "post": {
+        "summary": "Record a consultation and prescription",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Consultation recorded" },
+          "400": { "description": "Invalid consultation details" },
+          "404": { "description": "Appointment not found or not assigned to the doctor" },
+          "409": { "description": "Consultation already exists" }
+        }
+      }
+    },
+    "/api/medicines": {
+      "get": {
+        "summary": "List medicine batches and stock status",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Medicine inventory" },
+          "403": { "description": "Role cannot view inventory" }
+        }
+      },
+      "post": {
+        "summary": "Add a medicine batch",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Medicine batch created" },
+          "400": { "description": "Invalid medicine details" },
+          "409": { "description": "Batch already exists" }
+        }
+      }
+    },
+    "/api/medicines/{id}": {
+      "put": {
+        "summary": "Update a medicine batch",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "responses": {
+          "200": { "description": "Medicine batch updated" },
+          "400": { "description": "Invalid stock or price" },
+          "404": { "description": "Medicine not found" }
+        }
+      }
+    },
+    "/api/bills": {
+      "get": {
+        "summary": "List bills",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Paginated bill records" },
+          "403": { "description": "Role cannot access billing" }
+        }
+      },
+      "post": {
+        "summary": "Create a bill and deduct inventory in a transaction",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": {
+          "201": { "description": "Bill created and stock reduced" },
+          "400": { "description": "Expired batch, invalid quantity, or insufficient stock" },
+          "404": { "description": "Medicine not found" },
+          "409": { "description": "Stock changed during billing" }
+        }
+      }
+    },
+    "/api/dashboard/stats": {
+      "get": {
+        "summary": "Get dashboard statistics from MongoDB",
+        "security": [{ "sessionCookie": [] }],
+        "responses": {
+          "200": { "description": "Database-backed clinic statistics" },
+          "401": { "description": "Authentication required" }
+        }
+      }
+    },
+    "/api/documents": {
+      "get": {
+        "summary": "List documents for a patient",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [
+          { "name": "patientId", "in": "query", "required": true, "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" } }
+        ],
+        "responses": {
+          "200": { "description": "Document metadata; file bytes remain private" },
+          "404": { "description": "Patient not found or not authorized" }
+        }
+      },
+      "post": {
+        "summary": "Upload a private patient document",
+        "description": "Accepts one PDF, JPEG, or PNG file up to 10 MiB. The server verifies the content signature and generates the storage filename.",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["patientId", "file"],
+                "properties": {
+                  "patientId": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" },
+                  "appointmentId": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" },
+                  "file": { "type": "string", "format": "binary" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": { "description": "Document metadata created" },
+          "400": { "description": "Missing, oversized, unsupported, or invalid file" },
+          "404": { "description": "Patient or appointment not found or not authorized" }
+        }
+      }
+    },
+    "/api/documents/{id}/download": {
+      "get": {
+        "summary": "Download an authorized patient's document",
+        "security": [{ "sessionCookie": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/MongoId" }],
+        "responses": {
+          "200": { "description": "Private document bytes" },
+          "404": { "description": "Document not found or not authorized" }
+        }
+      }
+    },
+    "/api/ai/symptom-summary": {
+      "post": {
+        "summary": "Create a draft symptom summary for clinician review",
+        "security": [{ "sessionCookie": [], "csrfHeader": [] }],
+        "responses": {
+          "200": { "description": "Draft summary returned when provider is configured" },
+          "400": { "description": "Invalid symptom summary request" },
+          "403": { "description": "Owner or doctor permission required" },
+          "503": { "description": "Optional AI provider is not configured or available" }
+        }
+      }
+    }
+  }
+}
