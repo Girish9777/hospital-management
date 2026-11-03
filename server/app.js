@@ -44,6 +44,20 @@ function createApp(options) {
   }
 
   const app = express();
+  const contentSecurityPolicy = {
+    directives: {
+      defaultSrc: ["'self'"],
+      baseUri: ["'self'"],
+      connectSrc: ["'self'"],
+      fontSrc: ["'self'", "data:"],
+      formAction: ["'self'"],
+      frameAncestors: ["'self'"],
+      imgSrc: ["'self'", "data:"],
+      objectSrc: ["'none'"],
+      scriptSrc: ["'self'"],
+      styleSrc: ["'self'"]
+    }
+  };
   const allowedOrigin = options.corsOrigin || process.env.FRONTEND_ORIGIN || false;
   if (allowedOrigin) {
     const parsedOrigin = new URL(allowedOrigin);
@@ -64,7 +78,7 @@ function createApp(options) {
   app.locals.uploadDirectory = uploadDirectory;
 
   app.disable("x-powered-by");
-  app.use(helmet({ contentSecurityPolicy: false }));
+  app.use(helmet({ contentSecurityPolicy: contentSecurityPolicy }));
   app.use(cors({ origin: allowedOrigin, credentials: Boolean(allowedOrigin) }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());

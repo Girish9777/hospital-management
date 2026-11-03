@@ -47,6 +47,10 @@ function displayPatients(patientList) {
           (user && user.role !== "doctor"
             ? '<button type="button" class="edit-button" data-edit="' + escapeHtml(patient.id) + '">Edit</button> '
             : "") +
+          (user && user.role === "owner"
+            ? '<button type="button" class="secondary-button" data-archive="' +
+              escapeHtml(patient.id) + '">Archive</button> '
+            : "") +
           '<button type="button" data-documents="' + escapeHtml(patient.id) + '" data-name="' +
           escapeHtml(patient.name) + '">Documents</button>' +
           "</td></tr>"
@@ -103,7 +107,24 @@ patientForm.addEventListener("submit", async function savePatient(event) {
 
 patientTableBody.addEventListener("click", async function onTableClick(event) {
   var editId = event.target.getAttribute("data-edit");
+  var archiveId = event.target.getAttribute("data-archive");
   var documentsId = event.target.getAttribute("data-documents");
+  if (archiveId) {
+    if (!window.confirm("Archive this patient? Existing appointments and prescriptions will be retained.")) {
+      return;
+    }
+    try {
+      await api("/api/patients/" + encodeURIComponent(archiveId), { method: "DELETE" });
+      if (String(editingPatientId) === archiveId) {
+        clearPatientForm();
+      }
+      setMessage(patientMessage, "Patient archived.", false);
+      await loadPatients();
+    } catch (error) {
+      setMessage(patientMessage, error.message, true);
+    }
+    return;
+  }
   if (documentsId) {
     openPatientDocuments(documentsId, event.target.getAttribute("data-name") || "Patient");
     return;

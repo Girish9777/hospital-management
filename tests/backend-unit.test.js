@@ -18,10 +18,16 @@ describe("request validation schemas", function () {
   it("normalizes login email and rejects caller-supplied role fields", function () {
     const valid = loginSchema.safeParse({
       email: "  STAFF@EXAMPLE.TEST ",
-      password: "example-password"
+      password: "example-password",
+      expectedRole: "doctor"
     });
     expect(valid.success).toBe(true);
     expect(valid.data.email).toBe("staff@example.test");
+    expect(loginSchema.safeParse({
+      email: "staff@example.test",
+      password: "example-password",
+      expectedRole: "administrator"
+    }).success).toBe(false);
     expect(loginSchema.safeParse({
       email: "staff@example.test",
       password: "example-password",

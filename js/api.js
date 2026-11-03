@@ -28,11 +28,27 @@ function redirectToLogin() {
 
 async function loadCsrfToken() {
   if (csrfToken) return csrfToken;
-  var response = await fetch("/api/auth/csrf", {
-    method: "GET",
-    credentials: "include",
-    headers: { Accept: "application/json" }
-  });
+  if (window.location.protocol === "file:") {
+    throw new Error(
+      "CareFlow was opened as a local file. Start the server and open http://localhost:3000 (or your configured server URL)."
+    );
+  }
+
+  var csrfUrl = new URL("/api/auth/csrf", window.location.href);
+  var response;
+  try {
+    response = await fetch(csrfUrl, {
+      method: "GET",
+      credentials: "include",
+      headers: { Accept: "application/json" }
+    });
+  } catch (_error) {
+    throw new Error(
+      "Cannot reach the CareFlow API at " + csrfUrl.href +
+      ". Start the server with npm start and open CareFlow from that server."
+    );
+  }
+
   var payload = {};
   try {
     payload = await response.json();
@@ -40,7 +56,10 @@ async function loadCsrfToken() {
     payload = {};
   }
   if (!response.ok || typeof payload.csrfToken !== "string") {
-    throw new Error(payload.error || "Could not initialize a secure session.");
+    throw new Error(
+      payload.error ||
+      "Could not initialize a secure session (HTTP " + response.status + ") from " + csrfUrl.href + "."
+    );
   }
   csrfToken = payload.csrfToken;
   return csrfToken;
@@ -67,14 +86,18 @@ async function api(path, options) {
 
   var response;
   try {
-    response = await fetch(path, {
+    response = await fetch(new URL(path, window.location.href), {
       method: method,
       headers: headers,
       body: body,
       credentials: "include"
     });
   } catch (_error) {
-    throw new Error("Cannot reach the CareFlow server. Start it with npm start.");
+    var requestUrl = new URL(path, window.location.href);
+    throw new Error(
+      "Cannot reach the CareFlow API at " + requestUrl.href +
+      ". Start the server with npm start and open CareFlow from that server."
+    );
   }
 
   var payload = {};

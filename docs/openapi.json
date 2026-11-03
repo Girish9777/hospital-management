@@ -29,7 +29,12 @@
         "required": ["email", "password"],
         "properties": {
           "email": { "type": "string", "format": "email" },
-          "password": { "type": "string", "minLength": 1 }
+          "password": { "type": "string", "minLength": 1 },
+          "expectedRole": {
+            "type": "string",
+            "enum": ["owner", "doctor", "receptionist", "chemist"],
+            "description": "Optional role assertion. The server still uses the stored account role for authorization."
+          }
         },
         "additionalProperties": false
       },

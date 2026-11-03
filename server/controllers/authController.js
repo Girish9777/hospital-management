@@ -26,7 +26,7 @@ async function login(req, res, next) {
     }
 
     const passwordMatches = await bcrypt.compare(result.data.password, user.passwordHash);
-    if (!passwordMatches) {
+    if (!passwordMatches || (result.data.expectedRole && user.role !== result.data.expectedRole)) {
       return res.status(401).json({ error: "Incorrect email or password." });
     }
 

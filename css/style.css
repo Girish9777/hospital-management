@@ -467,10 +467,19 @@ th {
 }
 
 .ai-box {
+  margin-top: 18px;
   padding: 16px;
   border-radius: 12px;
   background: #f7f4ee;
   border: 1px solid #eadfcb;
+}
+
+.ai-result {
+  margin-top: 12px;
+}
+
+.consultation-table {
+  margin-top: 22px;
 }
 
 .ai-box strong {

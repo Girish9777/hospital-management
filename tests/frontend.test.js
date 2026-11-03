@@ -15,11 +15,16 @@ function readPage(fileName) {
   return fs.readFileSync(path.join(projectRoot, fileName), "utf8");
 }
 
-function createBrowser(pageFile, extraGlobals) {
+function createBrowser(pageFile, extraGlobals, pageUrl) {
   const page = readPage(pageFile);
-  const dom = new JSDOM(page, { url: "http://localhost/" + pageFile });
+  const dom = new JSDOM(page, { url: pageUrl || "http://localhost/" + pageFile });
   const windowStub = {
-    location: { pathname: "/" + pageFile, href: "" },
+    location: {
+      protocol: dom.window.location.protocol,
+      origin: dom.window.location.origin,
+      pathname: dom.window.location.pathname,
+      href: dom.window.location.href
+    },
     confirm: vi.fn(function confirmAction() { return true; }),
     scrollTo: vi.fn()
   };
@@ -27,6 +32,7 @@ function createBrowser(pageFile, extraGlobals) {
     document: dom.window.document,
     window: windowStub,
     sessionStorage: dom.window.sessionStorage,
+    URL: URL,
     URLSearchParams: URLSearchParams,
     FormData: dom.window.FormData,
     console: console,
@@ -60,6 +66,152 @@ function frontendHelpers(user, api) {
 }
 
 describe("login and protected browser navigation", function () {
+  it("explains that the app must be served over HTTP instead of opened as a local file", async function () {
+    const browser = createBrowser("index.html", {});
+    browser.context.window.location.protocol = "file:";
+    runScript(browser.context, "api.js");
+
+    await expect(browser.context.api("/api/auth/login", {
+      method: "POST",
+      body: { email: "owner@careflow.local", password: "example-password" }
+    })).rejects.toThrow("CareFlow was opened as a local file");
+  });
+
+  it("reports the exact same-origin API URL when the CSRF endpoint is unavailable", async function () {
+    const browser = createBrowser("index.html", {
+      fetch: vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        json: vi.fn().mockResolvedValue({})
+      })
+    });
+    runScript(browser.context, "api.js");
+
+    await expect(browser.context.api("/api/auth/login", {
+      method: "POST",
+      body: { email: "owner@careflow.local", password: "example-password" }
+    })).rejects.toThrow("secure session (HTTP 404) from http://localhost/api/auth/csrf");
+    expect(browser.context.fetch).toHaveBeenCalledWith(
+      new URL("http://localhost/api/auth/csrf"),
+      expect.objectContaining({ credentials: "include" })
+    );
+  });
+
+  it("reports network failure while fetching a CSRF token", async function () {
+    const browser = createBrowser("index.html", {
+      fetch: vi.fn().mockRejectedValue(new Error("network unavailable"))
+    });
+    runScript(browser.context, "api.js");
+
+    await expect(browser.context.api("/api/auth/login", {
+      method: "POST",
+      body: { email: "owner@careflow.local", password: "example-password" }
+    })).rejects.toThrow("Cannot reach the CareFlow API at http://localhost/api/auth/csrf");
+  });
+
+  it("performs login through the CSRF handshake with same-origin credentials", async function () {
+    const user = {
+      id: "abc123",
+      email: "doctor@example.test",
+      role: "doctor",
+      displayName: "Test Doctor"
+    };
+    const fetch = vi.fn(async function respond(url) {
+      if (url.pathname === "/api/auth/csrf") {
+        return { ok: true, status: 200, json: async function csrf() {
+          return { csrfToken: "test-csrf-token" };
+        } };
+      }
+      return { ok: true, status: 200, json: async function login() {
+        return { user: user };
+      } };
+    });
+    const browser = createBrowser("index.html", { fetch: fetch });
+    runScript(browser.context, "api.js");
+    runScript(browser.context, "login.js");
+
+    getByLabelText(browser.dom.window.document, "Email").value = user.email;
+    getByLabelText(browser.dom.window.document, "Role").value = user.role;
+    getByLabelText(browser.dom.window.document, "Password").value = "long-password";
+    fireEvent.submit(browser.dom.window.document.getElementById("loginForm"));
+
+    await waitFor(function loginCompletes() {
+      expect(browser.context.window.location.href).toBe("dashboard.html");
+    });
+    expect(fetch).toHaveBeenNthCalledWith(
+      1,
+      new URL("http://localhost/api/auth/csrf"),
+      expect.objectContaining({ method: "GET", credentials: "include" })
+    );
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      new URL("http://localhost/api/auth/login"),
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        headers: expect.objectContaining({ "X-CSRF-Token": "test-csrf-token" })
+      })
+    );
+    expect(JSON.parse(fetch.mock.calls[1][1].body)).toEqual({
+      email: user.email,
+      password: "long-password",
+      expectedRole: user.role
+    });
+  });
+
+  it("restores the server session after refresh and revokes it on logout", async function () {
+    const user = {
+      id: "abc123",
+      email: "owner@example.test",
+      role: "owner",
+      displayName: "Test Owner"
+    };
+    const fetch = vi.fn(async function respond(url) {
+      if (url.pathname === "/api/auth/csrf") {
+        return { ok: true, status: 200, json: async function csrf() {
+          return { csrfToken: "test-csrf-token" };
+        } };
+      }
+      if (url.pathname === "/api/auth/me") {
+        return { ok: true, status: 200, json: async function currentUser() {
+          return { user: user };
+        } };
+      }
+      return { ok: true, status: 200, json: async function logout() {
+        return { message: "Signed out." };
+      } };
+    });
+    const browser = createBrowser("index.html", { fetch: fetch });
+    browser.dom.window.sessionStorage.setItem("careflowUser", JSON.stringify(user));
+    runScript(browser.context, "api.js");
+    runScript(browser.context, "login.js");
+
+    await waitFor(function sessionRestored() {
+      expect(browser.context.window.location.href).toBe("dashboard.html");
+      expect(fetch).toHaveBeenCalledWith(
+        new URL("http://localhost/api/auth/me"),
+        expect.objectContaining({ method: "GET", credentials: "include" })
+      );
+    });
+    browser.context.window.location.href = "http://localhost/dashboard.html";
+    const apiSpy = vi.spyOn(browser.context, "api");
+    await browser.context.logout();
+
+    expect(apiSpy).toHaveBeenCalledWith("/api/auth/logout", { method: "POST" });
+    expect(fetch.mock.calls.map(function requestPath(call) { return call[0].pathname; }))
+      .toEqual(["/api/auth/me", "/api/auth/csrf", "/api/auth/logout"]);
+    expect(browser.dom.window.sessionStorage.getItem("careflowUser")).toBeNull();
+    expect(browser.context.window.location.href).toBe("index.html");
+    expect(fetch).toHaveBeenCalledWith(
+      new URL("http://localhost/api/auth/logout"),
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+        headers: expect.objectContaining({ "X-CSRF-Token": "test-csrf-token" })
+      })
+    );
+  });
+
   it("validates the login form before calling the API", async function () {
     const api = vi.fn();
     const browser = createBrowser("index.html", {
@@ -74,6 +226,7 @@ describe("login and protected browser navigation", function () {
     expect(api).not.toHaveBeenCalled();
     expect(browser.dom.window.document.getElementById("loginMessage").textContent)
       .toBe("Please complete all fields.");
+    expect(browser.dom.window.document.querySelectorAll("#role option")).toHaveLength(5);
   });
 
   it("submits email and password and stores only the returned public user", async function () {
@@ -90,6 +243,7 @@ describe("login and protected browser navigation", function () {
     runScript(browser.context, "login.js");
 
     getByLabelText(browser.dom.window.document, "Email").value = "doctor@example.test";
+    getByLabelText(browser.dom.window.document, "Role").value = "doctor";
     getByLabelText(browser.dom.window.document, "Password").value = "long-password";
     fireEvent.submit(browser.dom.window.document.getElementById("loginForm"));
 
@@ -103,7 +257,7 @@ describe("login and protected browser navigation", function () {
     });
     expect(api).toHaveBeenCalledWith("/api/auth/login", {
       method: "POST",
-      body: { email: "doctor@example.test", password: "long-password" }
+      body: { email: "doctor@example.test", password: "long-password", expectedRole: "doctor" }
     });
     expect(browser.context.window.location.href).toBe("dashboard.html");
   });
@@ -204,6 +358,7 @@ describe("patient and appointment forms", function () {
       }
       return Promise.resolve({});
     });
+
     const apiUpload = vi.fn(async function uploadFile(_url, _formData, reportProgress) {
       uploadCompleted = true;
       reportProgress(100);
@@ -242,6 +397,45 @@ describe("patient and appointment forms", function () {
     expect(formData.get("patientId")).toBe(patientId);
     expect(formData.get("file").name).toBe("fictional-report.pdf");
     expect(document.getElementById("documentUploadProgress").value).toBe(100);
+  });
+
+  it("archives patients from the owner interface without hard-deleting records", async function () {
+    const patientId = "64a100000000000000000001";
+    const api = vi.fn(function respondToApi(url, options) {
+      if (url.startsWith("/api/patients?")) {
+        return Promise.resolve({
+          patients: [{
+            id: patientId,
+            name: "Fictional Patient",
+            age: 34,
+            gender: "Female",
+            phone: "9876543210",
+            blood_group: "B+",
+            allergies: "None",
+            medical_history: "Fictional test history"
+          }],
+          pagination: { pages: 1 }
+        });
+      }
+      if (url === "/api/patients/" + patientId && options.method === "DELETE") {
+        return Promise.resolve({});
+      }
+      return Promise.resolve({});
+    });
+    const helpers = frontendHelpers({ id: "owner", role: "owner" }, api);
+    const browser = createBrowser("patients.html", helpers);
+    runScript(browser.context, "patients.js");
+
+    const document = browser.dom.window.document;
+    await waitFor(function patientListLoads() {
+      expect(document.querySelector('[data-archive="' + patientId + '"]')).not.toBeNull();
+    });
+    fireEvent.click(document.querySelector('[data-archive="' + patientId + '"]'));
+
+    await waitFor(function archiveCompletes() {
+      expect(api).toHaveBeenCalledWith("/api/patients/" + patientId, { method: "DELETE" });
+      expect(document.getElementById("patientMessage").textContent).toBe("Patient archived.");
+    });
   });
 
   it("books appointments using MongoDB ObjectIds as strings", async function () {

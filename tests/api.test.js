@@ -28,14 +28,18 @@ let doctors;
 let userIds;
 let databaseModels;
 
-async function signIn(email, password) {
+async function signIn(email, password, expectedRole) {
   const agent = request.agent(app);
   const csrfResponse = await agent.get("/api/auth/csrf").expect(200);
   const csrfToken = csrfResponse.body.csrfToken;
+  const credentials = { email: email, password: password };
+  if (expectedRole) {
+    credentials.expectedRole = expectedRole;
+  }
   const response = await agent
     .post("/api/auth/login")
     .set("X-CSRF-Token", csrfToken)
-    .send({ email: email, password: password });
+    .send(credentials);
 
   return {
     agent: agent,
@@ -174,6 +178,8 @@ describe("authentication and user administration", function () {
   it("reports API health only while the isolated MongoDB connection is ready", async function () {
     const response = await request(app).get("/api/health").expect(200);
     expect(response.body).toEqual({ status: "ok", service: "careflow" });
+    expect(response.headers["content-security-policy"]).toContain("script-src 'self'");
+    expect(response.headers["content-security-policy"]).not.toContain("'unsafe-inline'");
   });
 
   it("logs in with normalized email and never exposes a password hash", async function () {
@@ -192,11 +198,23 @@ describe("authentication and user administration", function () {
     expect(await models.User.findOne({ email: "owner@careflow.test" }).select("+passwordHash").then(function readHash(user) {
       return bcrypt.compare(demoPassword, user.passwordHash);
     })).toBe(true);
+
+    const restoredSession = await session.agent.get("/api/auth/me").expect(200);
+    expect(restoredSession.body.user.email).toBe("owner@careflow.test");
+    await send(session, "post", "/api/auth/logout", {}).expect(200);
+    await session.agent.get("/api/auth/me").expect(401);
   });
 
   it("rejects incorrect credentials and a caller-supplied role", async function () {
     const badSession = await signIn("owner@careflow.test", "wrong-password");
     expect(badSession.response.status).toBe(401);
+
+    const mismatchedRole = await signIn("owner@careflow.test", demoPassword, "doctor");
+    expect(mismatchedRole.response.status).toBe(401);
+    expect(await models.AuthSession.countDocuments()).toBe(0);
+
+    const matchingRole = await signIn("owner@careflow.test", demoPassword, "owner");
+    expect(matchingRole.response.status).toBe(200);
 
     const agent = request.agent(app);
     const csrf = await agent.get("/api/auth/csrf");

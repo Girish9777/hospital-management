@@ -70,7 +70,8 @@ const loginSchema = z.object({
   email: z.string().trim().email().max(254).transform(function normalizeEmail(value) {
     return value.toLowerCase();
   }),
-  password: z.string().min(1).max(200)
+  password: z.string().min(1).max(200),
+  expectedRole: z.enum(roles).optional()
 }).strict();
 
 const userSchema = z.object({

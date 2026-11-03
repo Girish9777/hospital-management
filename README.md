@@ -5,7 +5,9 @@ CareFlow is a staff-facing clinic operations application for patient records, ap
 ## What is implemented
 
 - Staff authentication with owner, doctor, receptionist, and chemist roles.
+- Login role selection is checked against the stored account role; it never grants permissions.
 - HttpOnly session cookies, CSRF protection, password hashing, and server-side session revocation.
+- Same-origin Content Security Policy and other Helmet security headers.
 - MongoDB persistence with Mongoose models and indexes.
 - Validated REST endpoints for users, patients, appointments, prescriptions, inventory, billing, documents, and dashboard statistics.
 - Role checks and doctor-to-patient/appointment scoping on the server.
@@ -50,6 +52,7 @@ npm start
 ```
 
 Open [http://localhost:3000](http://localhost:3000). Do not use real patient information in development.
+Do not open `index.html` directly from File Explorer: the login CSRF handshake and API require the app to be served over HTTP. The default local API and frontend origin is `http://localhost:3000`; Docker serves the frontend and proxies the API through `http://localhost:8080` by default.
 
 For a local replica set, MongoDB must be started with replica-set support (for example `mongod --replSet rs0`) and initialized once with `rs.initiate()`. The default sample URI is `mongodb://127.0.0.1:27017/careflow?replicaSet=rs0`.
 
