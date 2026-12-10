@@ -1,0 +1,9 @@
+:root {
+  --primary: #145e53;
+  --ink: #263d34;
+  --muted: #718279;
+  --canvas: #f7f9f6;
+  --border: #e2e8e1;
+  --tint: #eaf3ee;
+  color-scheme: light;
+}

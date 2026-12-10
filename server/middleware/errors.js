@@ -25,6 +25,9 @@ function errorHandler(error, _req, res, _next) {
   if (error && Number.isInteger(error.status) && error.status >= 400 && error.status < 500) {
     return res.status(error.status).json({ error: error.message });
   }
+  if (error && error.status === 503 && ["AI_NOT_CONFIGURED", "AI_UNAVAILABLE"].includes(error.code)) {
+    return res.status(503).json({ error: error.message });
+  }
 
   console.error("CareFlow request failed:", error && error.name ? error.name : "UnknownError");
   return res.status(500).json({ error: "Something went wrong. Please try again." });

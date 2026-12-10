@@ -3,7 +3,7 @@ const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 const projectRoot = path.resolve(__dirname, "..");
-const sourceDirectories = ["server", "js", "tests", "scripts"];
+const sourceDirectories = ["server", "tests", "scripts"];
 const filesToCheck = [path.join(projectRoot, "vitest.config.js")];
 
 function findJavaScriptFiles(directory) {

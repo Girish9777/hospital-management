@@ -4,6 +4,9 @@ node_modules
 .env.*
 !.env.example
 coverage
+frontend/dist
+playwright-report
+test-results
 data
 tests
 docs/AI Clinic Management System.txt

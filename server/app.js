@@ -1,4 +1,5 @@
 const os = require("node:os");
+const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
 const cors = require("cors");
@@ -82,6 +83,10 @@ function createApp(options) {
   app.use(cors({ origin: allowedOrigin, credentials: Boolean(allowedOrigin) }));
   app.use(express.json({ limit: "100kb" }));
   app.use(cookieParser());
+  app.use("/api", function privateResponses(_req, res, next) {
+    res.set("Cache-Control", "no-store");
+    return next();
+  });
 
   const loginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -157,7 +162,19 @@ function createApp(options) {
     }
     return next();
   });
-  app.use(express.static(staticRoot, { dotfiles: "deny", index: "index.html" }));
+  // Serve only compiled public assets, never the repository or backend source.
+  const frontendRoot = path.join(staticRoot, "frontend", "dist");
+  app.use(express.static(frontendRoot, { dotfiles: "deny", index: "index.html" }));
+  app.get(/.*/, function frontendRoute(req, res, next) {
+    if (path.extname(req.path) && path.extname(req.path) !== ".html") return next();
+    const entry = path.join(frontendRoot, "index.html");
+    if (!fs.existsSync(entry)) {
+      return res.status(503).type("text").send("Frontend build is missing. Run npm run build, or use npm run dev for Vite development.");
+    }
+    res.set("Cache-Control", "no-store");
+    return res.sendFile(entry);
+  });
+  app.use(function staticNotFound(_req, res) { return res.status(404).send("Not found."); });
   app.use(errorHandler);
 
   return app;
