@@ -39,7 +39,7 @@ jobs:
       - name: Create disposable container credentials
         run: |
           for key in JWT_SECRET MONGO_ROOT_PASSWORD INITIAL_OWNER_PASSWORD; do
-            value=$(openssl rand -hex 48)
+            value=$(openssl rand -hex 32)
             echo "::add-mask::$value"
             printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
           done
