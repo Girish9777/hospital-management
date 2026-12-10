@@ -14,7 +14,6 @@ async function getDashboardStats(req, res, next) {
       appointmentFilter.doctor = req.user._id;
     }
 
-    const patientCount = await Patient.countDocuments({ archivedAt: null });
     const appointmentCount = await Appointment.countDocuments(appointmentFilter);
     const todayBookingCount = await Appointment.countDocuments({
       ...appointmentFilter,
@@ -36,7 +35,7 @@ async function getDashboardStats(req, res, next) {
         { $group: { _id: null, total: { $sum: "$total" } } }
       ]);
       if (revenueResult.length > 0) {
-        revenue = revenueResult[0].total;
+        revenue = Number(revenueResult[0].total.toFixed(2));
       }
     }
 
@@ -49,6 +48,7 @@ async function getDashboardStats(req, res, next) {
     } else if (req.user.role === "chemist") {
       recentPatientFilter._id = { $in: [] };
     }
+    const patientCount = await Patient.countDocuments(recentPatientFilter);
 
     let upcomingFilter = {
       status: "booked",
@@ -88,8 +88,8 @@ async function getDashboardStats(req, res, next) {
         date: appointment.date,
         time: appointment.time,
         status: appointment.status,
-        patient_name: appointment.patient.name,
-        doctor_name: appointment.doctor.displayName
+        patient_name: appointment.patient?.name || "Unavailable patient",
+        doctor_name: appointment.doctor?.displayName || "Unavailable doctor"
       });
     }
 

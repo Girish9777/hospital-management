@@ -7,6 +7,27 @@ afterEach(() => {
 });
 
 describe("existing AI provider contract", () => {
+  it.each([null, [], { summary: { unsafe: "object" } }, { summary: "" }])("rejects invalid provider content %j without an application crash", async (content) => {
+    vi.stubEnv("OPENAI_API_KEY", "fictional-test-key");
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(content) } }] }) }));
+    await expect(generateSymptomSummary({ symptoms: "Fictional symptoms", relevantHistory: "" })).rejects.toMatchObject({ status: 503, code: "AI_UNAVAILABLE" });
+  });
+
+  it("normalizes provider transport failures without exposing upstream details", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "fictional-test-key");
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("private upstream details")));
+    await expect(generateSymptomSummary({ symptoms: "Fictional symptoms", relevantHistory: "" })).rejects.toMatchObject({ status: 503, code: "AI_UNAVAILABLE", message: "The AI service is unavailable." });
+  });
+
+  it("aborts an unresponsive provider within the configured timeout", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "fictional-test-key");
+    vi.stubEnv("OPENAI_TIMEOUT_MS", "25");
+    vi.stubGlobal("fetch", vi.fn((_url, options) => new Promise((_resolve, reject) => {
+      options.signal.addEventListener("abort", () => reject(options.signal.reason), { once: true });
+    })));
+    await expect(generateSymptomSummary({ symptoms: "Fictional symptoms", relevantHistory: "" })).rejects.toMatchObject({ status: 503, code: "AI_UNAVAILABLE" });
+  }, 2000);
+
   it("preserves structured summaries and the clinician review requirement", async () => {
     vi.stubEnv("OPENAI_API_KEY", "fictional-test-key");
     const provider = vi.fn().mockResolvedValue({

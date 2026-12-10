@@ -51,9 +51,18 @@ export default function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   const main = useRef(null);
+  const menuButton = useRef(null);
   useEffect(() => {
     main.current?.focus();
   }, [location.pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event) => {
+      if (event.key === "Escape") { setOpen(false); menuButton.current?.focus(); }
+    };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
   async function signOut() {
     setBusy(true);
     setError("");
@@ -134,6 +143,7 @@ export default function Layout() {
             <span className="workspace-label">Clinic workspace</span>
             <button
               className="menu-button"
+              ref={menuButton}
               aria-expanded={open}
               aria-controls="mobile-nav"
               onClick={() => setOpen(!open)}

@@ -231,7 +231,38 @@ test("owner administers staff and role restrictions survive direct navigation", 
   ).toBeVisible();
   const result = await page.request.get("/server/app.js");
   expect(result.status()).toBe(404);
+  for (const resource of ["/.env", "/docs/start.txt", "/tests/api.test.js", "/package.json"]) {
+    expect((await page.request.get(resource)).status()).toBe(404);
+  }
   expect(
     await page.evaluate(() => localStorage.length + sessionStorage.length),
   ).toBe(0);
+});
+
+test("failed patient loading can retry, routes survive refresh, and mobile navigation closes with Escape", async ({ page }, testInfo) => {
+  const errors = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await login(page, "owner");
+  let fail = true;
+  await page.route("**/api/patients?*", async route => {
+    if (fail) await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Fictional temporary service failure" }) });
+    else await route.continue();
+  });
+  await navigate(page, "Patients");
+  await expect(page.getByRole("alert")).toContainText("Fictional temporary service failure");
+  fail = false;
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Patient directory" })).toBeVisible();
+  if (testInfo.project.name === "mobile-build") {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Close menu" })).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("button", { name: "Menu", exact: true })).toBeFocused();
+    await expect(page.getByRole("button", { name: "Menu", exact: true })).toHaveAttribute("aria-expanded", "false");
+  }
+  await page.screenshot({ path: testInfo.outputPath("patients-verified.png"), fullPage: true });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(errors).toEqual([]);
 });

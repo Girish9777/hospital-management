@@ -587,3 +587,232 @@ describe("prescriptions, inventory, dashboard, and documents", function () {
 async function AppointmentCountForPatient(appointmentId) {
   return models.Appointment.countDocuments({ _id: appointmentId });
 }
+
+describe("stabilization regressions", () => {
+  it("prevents receptionists from completing visits through a direct API request", async () => {
+    const receptionist = await signIn("receptionist@careflow.test", demoPassword);
+    const patient = (await createPatient(receptionist, patientDetails)).body.patient;
+    const visit = (await createAppointment(receptionist, patient.id, userIds.doctorOne)).body.appointment;
+    await send(receptionist, "patch", `/api/appointments/${visit.id}`, { status: "completed" }).expect(403);
+    expect((await models.Appointment.findById(visit.id)).status).toBe("booked");
+  });
+
+  it("reports revenue in whole paise rather than leaking floating point addition errors", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const medicine = await models.MedicineInventory.create({ name: "Fictional cream", batch: "B1", expiry: "2099-12-31", stock: 5, price: 0.1 });
+    await send(owner, "post", "/api/bills", { medicineId: String(medicine._id), quantity: 1 }).expect(201);
+    await send(owner, "post", "/api/bills", { medicineId: String(medicine._id), quantity: 2 }).expect(201);
+    const stats = await send(owner, "get", "/api/dashboard/stats").expect(200);
+    expect(stats.body.revenue).toBe(0.3);
+  });
+
+  it("rate limits AI calls and account creation consistently across aliases", async () => {
+    const guarded = createApp({ jwtSecret, isProduction: false, uploadDirectory, loginLimit: 100, registrationLimit: 1, aiLimit: 1 });
+    const agent = request.agent(guarded);
+    const csrf = (await agent.get("/api/auth/csrf")).body.csrfToken;
+    await agent.post("/api/auth/login").set("X-CSRF-Token", csrf).send({ email: "owner@careflow.test", password: demoPassword }).expect(200);
+    await agent.get("/api/users").expect(200);
+    await agent.get("/api/users").expect(200);
+    await agent.post("/api/users/register").set("X-CSRF-Token", csrf).send({}).expect(400);
+    await agent.post("/api/auth/register").set("X-CSRF-Token", csrf).send({}).expect(429);
+    vi.stubEnv("OPENAI_API_KEY", "");
+    try {
+      const summary = { symptoms: "Fictional skin symptoms for testing." };
+      await agent.post("/api/ai/symptom-summary").set("X-CSRF-Token", csrf).send(summary).expect(503);
+      await agent.post("/api/ai/symptom-summary").set("X-CSRF-Token", csrf).send(summary).expect(429);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it.each([
+    ["owner", "owner", ["/users", "/patients", "/appointments", "/consultations", "/prescriptions", "/medicines", "/bills"]],
+    ["doctor.one", "doctor", ["/patients", "/appointments", "/consultations", "/prescriptions", "/medicines"]],
+    ["receptionist", "receptionist", ["/patients", "/appointments"]],
+    ["chemist", "chemist", ["/medicines", "/bills"]]
+  ])("enforces read permissions for %s", async (account, role, allowed) => {
+    const session = await signIn(`${account}@careflow.test`, demoPassword, role);
+    for (const endpoint of ["/users", "/patients", "/appointments", "/consultations", "/prescriptions", "/medicines", "/bills"]) {
+      await send(session, "get", `/api${endpoint}`).expect(allowed.includes(endpoint) ? 200 : 403);
+      await request(app).get(`/api${endpoint}`).expect(401);
+    }
+  });
+
+  it("prevents concurrent owners from deactivating each other and leaving no active owner", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const second = await models.User.create({ email: "second.owner@careflow.test", displayName: "Fictional second owner", role: "owner", passwordHash: await bcrypt.hash(demoPassword, 4) });
+    const other = await signIn(second.email, demoPassword);
+    const responses = await Promise.all([
+      send(owner, "patch", `/api/users/${second._id}/status`, { isActive: false }),
+      send(other, "patch", `/api/users/${userIds.owner}/status`, { isActive: false })
+    ]);
+    expect(responses.filter(r => r.status === 200)).toHaveLength(1);
+    expect(await models.User.countDocuments({ role: "owner", isActive: true })).toBe(1);
+  });
+
+  it("deduplicates concurrent sales with one billing key and rejects stale inventory updates", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const medicine = await models.MedicineInventory.create({ name: "Fictional cream", batch: "B1", expiry: "2099-12-31", stock: 5, price: 2.5 });
+    const payload = { medicineId: String(medicine._id), quantity: 2 };
+    const responses = await Promise.all([1, 2].map(() => send(owner, "post", "/api/bills", payload).set("Idempotency-Key", "fictional-concurrent-bill")));
+    expect(responses.map(r => r.status)).toEqual([201, 201]);
+    expect(responses[0].body.bill.id).toBe(responses[1].body.bill.id);
+    expect(await models.Bill.countDocuments()).toBe(1);
+    await send(owner, "put", `/api/medicines/${medicine._id}`, { stock: 5, expectedVersion: 0 }).expect(409);
+    expect((await models.MedicineInventory.findById(medicine._id)).stock).toBe(3);
+  });
+
+  it("filters prescribed appointments on the server and rolls back an incomplete prescription transaction", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    const visit = (await createAppointment(owner, patient.id, userIds.doctorOne)).body.appointment;
+    const payload = { appointmentId: visit.id, diagnosis: "Fictional diagnosis", prescription: "Fictional instructions", followUpDate: "2099-12-31" };
+    const save = vi.spyOn(models.Appointment.prototype, "save").mockRejectedValueOnce(new Error("Fictional commit failure"));
+    try { await send(owner, "post", "/api/consultations", payload).expect(500); }
+    finally { save.mockRestore(); }
+    expect(await models.Prescription.countDocuments()).toBe(0);
+    expect((await models.Appointment.findById(visit.id)).status).toBe("booked");
+    await send(owner, "post", "/api/consultations", payload).expect(201);
+    await send(owner, "post", "/api/consultations", payload).expect(409);
+    const eligible = await send(owner, "get", "/api/appointments?unprescribed=true").expect(200);
+    expect(eligible.body.appointments).toHaveLength(0);
+    expect(await models.Prescription.countDocuments()).toBe(1);
+  });
+
+  it("paginates private documents and rejects malformed JSON and pagination", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    await models.UploadedDocument.insertMany(Array.from({ length: 51 }, (_, i) => ({ patient: patient.id, uploadedBy: userIds.owner,
+      originalName: `fictional-${i}.pdf`, mimeType: "application/pdf", size: 5, storagePath: path.join(uploadDirectory, `fictional-${i}.pdf`) })));
+    const page = await send(owner, "get", `/api/documents?patientId=${patient.id}&limit=50&page=2`).expect(200);
+    expect(page.body.documents).toHaveLength(1);
+    expect(page.body.pagination.total).toBe(51);
+    for (const endpoint of ["/patients", "/appointments", "/consultations", "/medicines", "/bills"]) {
+      await send(owner, "get", `/api${endpoint}?page=0`).expect(400);
+    }
+    const malformed = await owner.agent.post("/api/patients").set("X-CSRF-Token", owner.csrfToken).set("Content-Type", "application/json").send('{"broken":').expect(400);
+    expect(malformed.body.error).toBe("Request body must contain valid JSON.");
+  });
+
+  it("keeps completed visits immutable and rejects rebooking with an inactive doctor", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    const visit = (await createAppointment(owner, patient.id, userIds.doctorOne)).body.appointment;
+    await send(owner, "patch", `/api/appointments/${visit.id}`, { status: "completed" }).expect(200);
+    await send(owner, "patch", `/api/appointments/${visit.id}`, { time: "15:00" }).expect(409);
+    const cancelled = (await createAppointment(owner, patient.id, userIds.doctorTwo)).body.appointment;
+    await send(owner, "patch", `/api/appointments/${cancelled.id}`, { status: "cancelled" }).expect(200);
+    await models.User.updateOne({ _id: userIds.doctorTwo }, { isActive: false });
+    await send(owner, "patch", `/api/appointments/${cancelled.id}`, { status: "booked" }).expect(400);
+  });
+
+  it("rejects a stale reschedule after another request completes the visit", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    const visit = (await createAppointment(owner, patient.id, userIds.doctorOne)).body.appointment;
+    const stale = await models.Appointment.findById(visit.id);
+    const lookup = vi.spyOn(models.Appointment, "findOne").mockImplementationOnce(async () => {
+      await models.Appointment.updateOne({ _id: visit.id }, { $set: { status: "completed" }, $inc: { __v: 1 } });
+      return stale;
+    });
+    try {
+      await send(owner, "patch", `/api/appointments/${visit.id}`, { time: "16:00" }).expect(409);
+    } finally { lookup.mockRestore(); }
+    const saved = await models.Appointment.findById(visit.id);
+    expect(saved.status).toBe("completed");
+    expect(saved.time).toBe(visit.time);
+  });
+
+  it("allows only one concurrent booking for a doctor's exact slot and releases cancelled slots", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    const payload = { patientId: patient.id, doctorId: userIds.doctorOne, date: "2099-12-01", time: "09:00", reason: "Fictional concurrency test" };
+    const results = await Promise.all([send(owner, "post", "/api/appointments", payload), send(owner, "post", "/api/appointments", payload)]);
+    expect(results.map(r => r.status).sort()).toEqual([201, 409]);
+    await send(owner, "patch", `/api/appointments/${results.find(r => r.status === 201).body.appointment.id}`, { status: "cancelled" }).expect(200);
+    await send(owner, "post", "/api/appointments", payload).expect(201);
+  });
+
+  it("does not create new prescriptions for archived patients or invalid follow-up dates", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    const visit = (await createAppointment(owner, patient.id, userIds.doctorOne)).body.appointment;
+    const payload = { appointmentId: visit.id, diagnosis: "Fictional diagnosis", prescription: "Fictional instructions", followUpDate: "2000-01-01" };
+    await send(owner, "post", "/api/consultations", payload).expect(400);
+    await send(owner, "delete", `/api/patients/${patient.id}`).expect(200);
+    await send(owner, "post", "/api/consultations", { ...payload, followUpDate: "2099-12-31" }).expect(404);
+    expect(await models.Prescription.countDocuments()).toBe(0);
+  });
+
+  it("paginates consultation history beyond 100 records and filters it by patient", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    await models.Prescription.insertMany(Array.from({ length: 101 }, (_, i) => ({
+      appointment: new (require("mongoose").Types.ObjectId)(), patient: patient.id, doctor: userIds.doctorOne,
+      diagnosis: `Fictional diagnosis ${i}`, prescription: "Fictional instructions", followUpDate: "2099-12-31"
+    })));
+    const first = await send(owner, "get", "/api/consultations?limit=100&page=1").expect(200);
+    const last = await send(owner, "get", "/api/consultations?limit=100&page=2").expect(200);
+    expect(first.body.pagination.total).toBe(101);
+    expect(last.body.consultations).toHaveLength(1);
+    expect(new Set([...first.body.consultations, ...last.body.consultations].map(r => r.id)).size).toBe(101);
+    await send(owner, "get", "/api/consultations?patientId=invalid").expect(400);
+  });
+
+  it("scopes doctor dashboard counts to assigned active patients", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const doctor = await signIn("doctor.one@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    await createPatient(owner, { ...patientDetails, phone: "9876543222" });
+    await createAppointment(owner, patient.id, userIds.doctorOne);
+    const dashboard = await send(doctor, "get", "/api/dashboard/stats").expect(200);
+    expect(dashboard.body.patients).toBe(1);
+    expect(dashboard.body.revenue).toBe(0);
+  });
+
+  it("replays bill submissions once and rejects a changed payload with the same idempotency key", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const medicine = await models.MedicineInventory.create({ name: "Fictional cream", batch: "B1", expiry: "2099-12-31", stock: 1, price: 12.5 });
+    const payload = { medicineId: String(medicine._id), quantity: 1 };
+    const first = await send(owner, "post", "/api/bills", payload).set("Idempotency-Key", "fictional-bill-replay-1").expect(201);
+    const replay = await send(owner, "post", "/api/bills", payload).set("Idempotency-Key", "fictional-bill-replay-1").expect(201);
+    expect(replay.body.bill.id).toBe(first.body.bill.id);
+    expect(await models.Bill.countDocuments()).toBe(1);
+    expect((await models.MedicineInventory.findById(medicine._id)).stock).toBe(0);
+    await send(owner, "post", "/api/bills", { ...payload, quantity: 2 }).set("Idempotency-Key", "fictional-bill-replay-1").expect(409);
+  });
+
+  it("prevents negative stock under concurrent sales and rolls back failed billing", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const medicine = await models.MedicineInventory.create({ name: "Fictional cream", batch: "B1", expiry: "2099-12-31", stock: 5, price: 0.1 });
+    const payload = { medicineId: String(medicine._id), quantity: 3 };
+    const results = await Promise.all([send(owner, "post", "/api/bills", payload), send(owner, "post", "/api/bills", payload)]);
+    expect(results.filter(r => r.status === 201)).toHaveLength(1);
+    expect(results.find(r => r.status === 201).body.bill.total).toBe(0.3);
+    expect((await models.MedicineInventory.findById(medicine._id)).stock).toBe(2);
+    const create = vi.spyOn(models.Bill, "create").mockRejectedValueOnce(new Error("Fictional database failure"));
+    try { await send(owner, "post", "/api/bills", { ...payload, quantity: 1 }).expect(500); }
+    finally { create.mockRestore(); }
+    expect((await models.MedicineInventory.findById(medicine._id)).stock).toBe(2);
+    expect(await models.Bill.countDocuments()).toBe(1);
+  });
+
+  it("handles multibyte CSRF input as an authorization error rather than a server crash", async () => {
+    await request(app).post("/api/auth/login").set("Cookie", "careflow_csrf=%C3%A9").set("X-CSRF-Token", "a").send({}).expect(403);
+  });
+
+  it("returns a safe 404 when private document bytes are missing", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    const patient = (await createPatient(owner, patientDetails)).body.patient;
+    const document = await models.UploadedDocument.create({ patient: patient.id, uploadedBy: userIds.owner,
+      originalName: "fictional.pdf", mimeType: "application/pdf", size: 5, storagePath: path.join(uploadDirectory, "missing-private.pdf") });
+    const result = await send(owner, "get", `/api/documents/${document._id}/download`).expect(404);
+    expect(result.body.error).toBe("Document file not found.");
+    expect(result.text).not.toContain(uploadDirectory);
+  });
+
+  it("normalizes uppercase IDs before checking self-deactivation", async () => {
+    const owner = await signIn("owner@careflow.test", demoPassword);
+    await models.User.create({ email: "second.owner@careflow.test", displayName: "Fictional second owner", role: "owner", passwordHash: await bcrypt.hash(demoPassword, 4) });
+    await send(owner, "patch", `/api/users/${userIds.owner.toUpperCase()}/status`, { isActive: false }).expect(400);
+    expect((await models.User.findById(userIds.owner)).isActive).toBe(true);
+  });
+});

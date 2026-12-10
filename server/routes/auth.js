@@ -9,14 +9,14 @@ const {
 } = require("../controllers/authController");
 const { protect, authorize } = require("../middleware/routeAuth");
 
-function createAuthRouter({ auth, loginLimiter }) {
+function createAuthRouter({ auth, loginLimiter, registrationLimiter }) {
   const router = express.Router();
 
   router.get("/csrf", auth.issueCsrfToken);
   router.post("/login", loginLimiter, login);
   router.post("/logout", protect, logout);
   router.get("/me", protect, getCurrentUser);
-  router.post("/register", protect, authorize("owner"), registerUser);
+  router.post("/register", protect, authorize("owner"), registrationLimiter, registerUser);
 
   return router;
 }
@@ -24,13 +24,13 @@ function createAuthRouter({ auth, loginLimiter }) {
 function createUsersRouter({ registrationLimiter }) {
   const router = express.Router();
 
-  router.get("/", registrationLimiter, protect, authorize("owner"), listUsers);
-  router.post("/register", registrationLimiter, protect, authorize("owner"), registerUser);
+  router.get("/", protect, authorize("owner"), listUsers);
+  router.post("/register", protect, authorize("owner"), registrationLimiter, registerUser);
   router.patch(
     "/:id/status",
-    registrationLimiter,
     protect,
     authorize("owner"),
+    registrationLimiter,
     updateUserStatus
   );
 

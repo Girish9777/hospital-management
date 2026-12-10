@@ -6,6 +6,9 @@ async function connectDb(uri) {
   }
   mongoose.set("strictQuery", true);
   await mongoose.connect(uri, { serverSelectionTimeoutMS: 10000 });
+  // Requests depend on unique indexes for appointment slots, prescriptions, and bill replay keys.
+  const models = require("./models");
+  await Promise.all(Object.values(models).filter(model => typeof model.init === "function").map(model => model.init()));
   return mongoose.connection;
 }
 

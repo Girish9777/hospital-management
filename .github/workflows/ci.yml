@@ -8,15 +8,66 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      MONGOMS_VERSION: "8.2.6"
+      MONGOMS_DISABLE_POSTINSTALL: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongodb-${{ runner.os }}-8.2.6
       - run: npm ci
       - run: npm run lint
       - run: npm run build
       - run: npm test
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
+
+  containers:
+    runs-on: ubuntu-latest
+    env:
+      MONGO_ROOT_USERNAME: careflow_ci
+      INITIAL_OWNER_EMAIL: owner@container.test
+      INITIAL_OWNER_NAME: Fictional Container Owner
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create disposable container credentials
+        run: |
+          for key in JWT_SECRET MONGO_ROOT_PASSWORD INITIAL_OWNER_PASSWORD; do
+            value=$(openssl rand -hex 48)
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done
+      - run: docker compose config --quiet
+      - run: docker compose build
+      - name: Initialize authenticated replica set and provision the first owner
+        run: docker compose run --rm backend npm run bootstrap-owner
+      - name: Start the complete production stack
+        run: docker compose up -d --wait --wait-timeout 180
+      - name: Check frontend, proxy, and database-backed API
+        run: |
+          curl --fail --retry 10 --retry-delay 2 http://localhost:8080/api/health
+          curl --fail http://localhost:8080/ | grep -q 'CareFlow'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/server/app.js)" = 404
+          docker compose exec -T backend node - <<'NODE'
+          (async () => {
+            const base = 'http://127.0.0.1:3000/api';
+            const csrf = await fetch(base + '/auth/csrf');
+            const token = (await csrf.json()).csrfToken;
+            const login = await fetch(base + '/auth/login', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': token, Cookie: csrf.headers.getSetCookie()[0].split(';')[0] },
+              body: JSON.stringify({ email: process.env.INITIAL_OWNER_EMAIL, password: process.env.INITIAL_OWNER_PASSWORD, expectedRole: 'owner' })
+            });
+            if (login.status !== 200) throw new Error('Container authentication failed');
+            console.log('Container owner authentication verified.');
+          })().catch(() => { console.error('Container smoke test failed.'); process.exitCode = 1; });
+          NODE
+      - name: Stop disposable containers
+        if: always()
+        run: docker compose down --volumes

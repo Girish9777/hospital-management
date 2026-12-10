@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { allPages, api } from "../lib/api";
 import { useResource } from "../hooks/useResource";
@@ -18,6 +18,7 @@ import {
 } from "../components/ui";
 
 function Billing({ medicines, onSaved }) {
+  const pendingSale = useRef(null);
   const [page, setPage] = useState(1);
   const [receipt, setReceipt] = useState(null);
   const bills = useResource(`/bills?page=${page}&limit=20`);
@@ -30,10 +31,17 @@ function Billing({ medicines, onSaved }) {
         <ActionForm
           submitLabel="Save bill & deduct stock"
           onSubmit={async (values, form) => {
+            const body = { ...values, quantity: Number(values.quantity) };
+            const fingerprint = JSON.stringify(body);
+            if (pendingSale.current?.fingerprint !== fingerprint) {
+              pendingSale.current = { fingerprint, key: crypto.randomUUID() };
+            }
             const result = await api("/bills", {
               method: "POST",
-              body: { ...values, quantity: Number(values.quantity) },
+              body,
+              idempotencyKey: pendingSale.current.key,
             });
+            pendingSale.current = null;
             setReceipt(result.bill);
             form.reset();
             bills.reload();
@@ -162,6 +170,7 @@ export default function Pharmacy() {
             onSubmit={async (values, form) => {
               const body = {
                 ...values,
+                ...(editing ? { expectedVersion: editing.version } : {}),
                 stock: Number(values.stock),
                 price: Number(values.price),
                 lowStockThreshold: Number(values.lowStockThreshold),

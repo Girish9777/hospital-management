@@ -4,7 +4,7 @@ function notFound(_req, res) {
 
 function errorHandler(error, _req, res, _next) {
   if (res.headersSent) {
-    return;
+    return _next(error);
   }
   if (error && error.type === "entity.parse.failed") {
     return res.status(400).json({ error: "Request body must contain valid JSON." });
@@ -17,6 +17,9 @@ function errorHandler(error, _req, res, _next) {
   }
   if (error && error.name === "ValidationError") {
     return res.status(400).json({ error: "The submitted data is invalid." });
+  }
+  if (error && error.name === "VersionError") {
+    return res.status(409).json({ error: "This record changed. Refresh and try again." });
   }
   if (error && error.name === "MulterError") {
     const status = error.code === "LIMIT_FILE_SIZE" ? 413 : 400;

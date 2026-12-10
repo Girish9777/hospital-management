@@ -25,6 +25,10 @@ module.exports = defineConfig({
       },
     },
     {
+      name: "tablet-build",
+      use: { ...devices["iPad Mini"], defaultBrowserType: "chromium", baseURL: "http://127.0.0.1:3101" },
+    },
+    {
       name: "desktop-vite",
       use: { ...devices["Desktop Chrome"], baseURL: "http://127.0.0.1:5174" },
     },

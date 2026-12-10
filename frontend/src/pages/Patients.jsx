@@ -15,7 +15,8 @@ import {
 } from "../components/ui";
 
 function Documents({ patient, onClose }) {
-  const resource = useResource(`/documents?patientId=${patient.id}`);
+  const [page, setPage] = useState(1);
+  const resource = useResource(`/documents?patientId=${patient.id}&page=${page}&limit=20`);
   const [error, setError] = useState("");
   const [downloading, setDownloading] = useState("");
   async function download(file) {
@@ -85,6 +86,7 @@ function Documents({ patient, onClose }) {
       <ResourceState resource={resource} />
       <Notice error>{error}</Notice>
       {resource.data && (
+        <>
         <Table
           rows={resource.data.documents}
           columns={[
@@ -105,6 +107,8 @@ function Documents({ patient, onClose }) {
           ]}
           empty="No documents uploaded for this patient."
         />
+        <Pagination pagination={resource.data.pagination} page={page} setPage={setPage} />
+        </>
       )}
     </Panel>
   );

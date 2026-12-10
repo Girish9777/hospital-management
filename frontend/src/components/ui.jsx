@@ -1,4 +1,4 @@
-import { Children, Component, useId, useRef, useState } from "react";
+import { Children, Component, useEffect, useId, useRef, useState } from "react";
 
 export function PageHeader({
   eyebrow = "CLINIC WORKSPACE",
@@ -164,7 +164,8 @@ export function ActionForm({
 
 export function Table({ columns, rows, empty = "No records found.", caption }) {
   return (
-    <div className="table-wrap">
+    <div>
+    <div className="table-wrap" role="region" tabIndex={0} aria-label="Scrollable records">
       <table>
         <caption className="sr-only">
           {caption || columns.map((c) => c[0]).join(", ")}
@@ -187,15 +188,11 @@ export function Table({ columns, rows, empty = "No records found.", caption }) {
                 ))}
               </tr>
             ))
-          ) : (
-            <tr>
-              <td className="empty-state" colSpan={columns.length}>
-                {empty}
-              </td>
-            </tr>
-          )}
+          ) : null}
         </tbody>
       </table>
+    </div>
+    {!rows.length && <p className="empty-state" role="status">{empty}</p>}
     </div>
   );
 }
@@ -215,11 +212,14 @@ export function Badge({ children }) {
 }
 
 export function Pagination({ pagination, page, setPage }) {
-  if (!pagination) return null;
   const pages = Math.max(
     1,
-    pagination.pages ?? Math.ceil(pagination.total / pagination.limit),
+    pagination?.pages ?? Math.ceil((pagination?.total || 0) / (pagination?.limit || 1)),
   );
+  useEffect(() => {
+    if (pagination && page > pages) setPage(pages);
+  }, [pagination, page, pages, setPage]);
+  if (!pagination) return null;
   return (
     <nav className="pagination" aria-label="Pagination">
       <span>
@@ -241,7 +241,7 @@ export const money = (value) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(
     value,
   );
-export const today = () => new Date().toISOString().slice(0, 10);
+export { today } from "../lib/date";
 
 export class ErrorBoundary extends Component {
   state = { failed: false };

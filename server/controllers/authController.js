@@ -1,4 +1,6 @@
 const bcrypt = require("bcryptjs");
+const mongoose = require("mongoose");
+const { clinicTimeZone } = require("../services/clock");
 const { AuthSession, User } = require("../models");
 const { loginSchema, userSchema, userStatusSchema } = require("../validators");
 
@@ -31,7 +33,7 @@ async function login(req, res, next) {
     }
 
     await req.app.locals.auth.startSession(user, res);
-    return res.json({ user: getPublicUser(user) });
+    return res.json({ user: getPublicUser(user), clinicTimeZone: clinicTimeZone() });
   } catch (error) {
     return next(error);
   }
@@ -48,7 +50,7 @@ async function logout(req, res, next) {
 }
 
 function getCurrentUser(req, res) {
-  return res.json({ user: getPublicUser(req.user) });
+  return res.json({ user: getPublicUser(req.user), clinicTimeZone: clinicTimeZone() });
 }
 
 async function registerUser(req, res, next) {
@@ -56,7 +58,7 @@ async function registerUser(req, res, next) {
     const result = userSchema.safeParse(req.body);
     if (!result.success) {
       return res.status(400).json({
-        error: "Enter a valid email, 12-character password, name, and role."
+        error: "Enter a valid email, name, role, and password with at least 12 characters and at most 72 UTF-8 bytes."
       });
     }
 
@@ -86,6 +88,7 @@ async function listUsers(_req, res, next) {
 }
 
 async function updateUserStatus(req, res, next) {
+  let session;
   try {
     if (!/^[a-f\d]{24}$/i.test(req.params.id)) {
       return res.status(400).json({ error: "Invalid user ID." });
@@ -97,31 +100,32 @@ async function updateUserStatus(req, res, next) {
     }
 
     const activeStatus = result.data.isActive;
-    if (String(req.user._id) === req.params.id && !activeStatus) {
+    if (String(req.user._id) === req.params.id.toLowerCase() && !activeStatus) {
       return res.status(400).json({ error: "You cannot deactivate your own account." });
     }
 
-    const user = await User.findById(req.params.id);
-    if (!user) {
-      return res.status(404).json({ error: "User not found." });
-    }
-
-    if (user.role === "owner" && user.isActive && !activeStatus) {
-      const activeOwners = await User.countDocuments({ role: "owner", isActive: true });
-      if (activeOwners <= 1) {
-        return res.status(409).json({ error: "The last active owner cannot be deactivated." });
+    session = await mongoose.startSession();
+    let user;
+    await session.withTransaction(async () => {
+      // Serialize against concurrent deactivation of the acting owner as well as the target.
+      const actor = await User.updateOne({ _id: req.user._id, role: "owner", isActive: true }, { $inc: { __v: 1 } }, { session });
+      if (!actor.matchedCount) { const error = new Error("Your account is no longer active."); error.status = 401; throw error; }
+      user = await User.findById(req.params.id).session(session);
+      if (!user) { const error = new Error("User not found."); error.status = 404; throw error; }
+      if (user.role === "owner" && user.isActive && !activeStatus) {
+        const activeOwners = await User.countDocuments({ role: "owner", isActive: true }).session(session);
+        if (activeOwners <= 1) { const error = new Error("The last active owner cannot be deactivated."); error.status = 409; throw error; }
       }
-    }
-
-    user.isActive = activeStatus;
-    await user.save();
-    if (!user.isActive) {
-      await AuthSession.deleteMany({ user: user._id });
-    }
+      user.isActive = activeStatus;
+      await user.save({ session });
+      if (!user.isActive) await AuthSession.deleteMany({ user: user._id }).session(session);
+    });
 
     return res.json({ user: getPublicUser(user) });
   } catch (error) {
     return next(error);
+  } finally {
+    if (session) await session.endSession();
   }
 }
 

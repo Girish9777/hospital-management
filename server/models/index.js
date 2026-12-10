@@ -45,7 +45,7 @@ const appointmentSchema = new Schema(
     status: { type: String, enum: APPOINTMENT_STATUSES, default: "booked", index: true },
     slotKey: { type: String, default: undefined }
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 appointmentSchema.index({ slotKey: 1 }, { unique: true, sparse: true });
 
@@ -81,10 +81,12 @@ const billSchema = new Schema(
     quantity: { type: Number, required: true, min: 1, validate: Number.isInteger },
     unit_price: { type: Number, required: true, min: 0 },
     total: { type: Number, required: true, min: 0 },
-    created_by: { type: Schema.Types.ObjectId, ref: "User", required: true }
+    created_by: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    requestKey: { type: String, maxlength: 128, default: undefined, select: false }
   },
   { timestamps: { createdAt: "created_at", updatedAt: false } }
 );
+billSchema.index({ created_by: 1, requestKey: 1 }, { unique: true, partialFilterExpression: { requestKey: { $type: "string" } } });
 
 const authSessionSchema = new Schema(
   {

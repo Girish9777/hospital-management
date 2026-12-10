@@ -62,10 +62,11 @@ export function resetCsrf() {
 
 export async function api(
   path,
-  { method = "GET", body, signal } = {},
+  { method = "GET", body, signal, idempotencyKey } = {},
   retry = true,
 ) {
   const headers = { Accept: "application/json" };
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   const mutation = !["GET", "HEAD", "OPTIONS"].includes(method);
   try {
     if (mutation) headers["X-CSRF-Token"] = await csrf();
@@ -93,7 +94,7 @@ export async function api(
         .catch(() => ({}));
       if (payload.error === "A valid CSRF token is required.") {
         resetCsrf();
-        return api(path, { method, body, signal }, false);
+        return api(path, { method, body, signal, idempotencyKey }, false);
       }
     }
     return await readResponse(response);

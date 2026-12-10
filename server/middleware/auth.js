@@ -23,6 +23,7 @@ function createAuth({ models, jwtSecret, isProduction, sameSite, accessTokenTtl 
     throw new Error("COOKIE_SAME_SITE must be strict or lax, or none when HTTPS production cookies are enabled.");
   }
   const options = cookieOptions(isProduction, sameSite);
+  const sessionTtlMs = accessTokenTtlMs(accessTokenTtl);
 
   function issueCsrfToken(_req, res) {
     const token = crypto.randomBytes(32).toString("base64url");
@@ -44,7 +45,7 @@ function createAuth({ models, jwtSecret, isProduction, sameSite, accessTokenTtl 
     if (
       typeof cookieToken !== "string" ||
       typeof headerToken !== "string" ||
-      cookieToken.length !== headerToken.length ||
+      Buffer.byteLength(cookieToken) !== Buffer.byteLength(headerToken) ||
       !crypto.timingSafeEqual(Buffer.from(cookieToken), Buffer.from(headerToken))
     ) {
       return res.status(403).json({ error: "A valid CSRF token is required." });
@@ -86,7 +87,7 @@ function createAuth({ models, jwtSecret, isProduction, sameSite, accessTokenTtl 
 
   async function startSession(user, res) {
     const jti = crypto.randomUUID();
-    const expiresAt = new Date(Date.now() + accessTokenTtlMs(accessTokenTtl));
+    const expiresAt = new Date(Date.now() + sessionTtlMs);
     const token = jwt.sign(
       { sub: String(user._id), jti },
       jwtSecret,
@@ -121,7 +122,11 @@ function accessTokenTtlMs(value) {
     throw new Error("ACCESS_TOKEN_TTL must be a number followed by m, h, or d.");
   }
   const multiplier = { m: 60_000, h: 3_600_000, d: 86_400_000 }[match[2]];
-  return Number(match[1]) * multiplier;
+  const duration = Number(match[1]) * multiplier;
+  if (!Number.isSafeInteger(duration) || duration <= 0 || duration > 30 * 86_400_000) {
+    throw new Error("ACCESS_TOKEN_TTL must be positive and no longer than 30 days.");
+  }
+  return duration;
 }
 
 module.exports = { createAuth, cookieNames, cookieOptions };

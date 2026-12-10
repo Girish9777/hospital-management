@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
 import { useResource } from "../hooks/useResource";
+import { clinicTimeZone } from "../lib/date";
 import {
   Badge,
   money,
@@ -18,7 +19,9 @@ export default function Dashboard() {
   const pharmacy = ["owner", "chemist"].includes(user.role);
   const metrics = data
     ? [
-        ["Registered patients", data.patients, "Active clinic records"],
+        [user.role === "doctor" ? "Assigned patients" : user.role === "chemist" ? "Medicine batches" : "Registered patients",
+          user.role === "chemist" ? data.medicines : data.patients,
+          user.role === "doctor" ? "Active assigned records" : user.role === "chemist" ? "Inventory batches" : "Active clinic records"],
         ["Today's appointments", data.todayAppointments, "Booked for today"],
         ["Active doctors", data.doctors, "Care team members"],
         [
@@ -35,7 +38,7 @@ export default function Dashboard() {
         description="A clear view of your clinic, so you can focus on care."
       >
         <span className="date-pill">
-          {new Intl.DateTimeFormat("en-IN", { dateStyle: "long" }).format(
+          {new Intl.DateTimeFormat("en-IN", { dateStyle: "long", timeZone: clinicTimeZone() }).format(
             new Date(),
           )}
         </span>

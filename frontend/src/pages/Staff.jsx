@@ -80,7 +80,7 @@ export default function Staff() {
             name="password"
             type="password"
             minLength={12}
-            maxLength={200}
+            maxLength={72}
             autoComplete="new-password"
           />
           {role === "doctor" && (

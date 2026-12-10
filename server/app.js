@@ -22,8 +22,15 @@ const consultationRoutes = require("./routes/consultations");
 const inventoryRoutes = require("./routes/inventory");
 const dashboardRoutes = require("./routes/dashboard");
 const documentRoutes = require("./routes/documents");
+const { clinicTimeZone, todayDate } = require("./services/clock");
 
 function createApp(options) {
+  // Validate configuration before accepting requests.
+  todayDate();
+  const proxyHops = Number(process.env.TRUST_PROXY_HOPS || 0);
+  if (!Number.isInteger(proxyHops) || proxyHops < 0 || proxyHops > 5) throw new Error("TRUST_PROXY_HOPS must be an integer from 0 to 5.");
+  const aiTimeout = Number(process.env.OPENAI_TIMEOUT_MS || 30000);
+  if (!Number.isInteger(aiTimeout) || aiTimeout < 1 || aiTimeout > 120000) throw new Error("OPENAI_TIMEOUT_MS must be between 1 and 120000.");
   const jwtSecret = options.jwtSecret;
   if (typeof jwtSecret !== "string" || Buffer.byteLength(jwtSecret) < 32) {
     throw new Error("JWT_SECRET must be supplied and contain at least 32 bytes.");
@@ -77,6 +84,8 @@ function createApp(options) {
   app.locals.auth = auth;
   app.locals.models = models;
   app.locals.uploadDirectory = uploadDirectory;
+  app.locals.clinicTimeZone = clinicTimeZone();
+  app.set("trust proxy", proxyHops);
 
   app.disable("x-powered-by");
   app.use(helmet({ contentSecurityPolicy: contentSecurityPolicy }));
@@ -102,6 +111,12 @@ function createApp(options) {
     legacyHeaders: false,
     message: { error: "Too many account-management requests. Try again later." }
   });
+  const aiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000, limit: options.aiLimit || 20,
+    standardHeaders: true, legacyHeaders: false,
+    keyGenerator: (req) => String(req.user._id),
+    message: { error: "Too many AI summary requests. Please try again later." }
+  });
 
   app.use("/api", auth.requireCsrf);
 
@@ -115,7 +130,7 @@ function createApp(options) {
     return res.sendFile(path.join(staticRoot, "docs", "openapi.json"));
   });
 
-  app.use("/api/auth", createAuthRouter({ auth, loginLimiter }));
+  app.use("/api/auth", createAuthRouter({ auth, loginLimiter, registrationLimiter }));
   app.use("/api/users", createUsersRouter({ registrationLimiter }));
   app.use("/api/doctors", doctorRoutes);
   app.use("/api/patients", patientRoutes);
@@ -134,6 +149,7 @@ function createApp(options) {
     "/api/ai/symptom-summary",
     protect,
     authorize("owner", "doctor"),
+    aiLimiter,
     async function aiSummary(req, res) {
       const parsed = symptomSummarySchema.safeParse(req.body);
       if (!parsed.success) {

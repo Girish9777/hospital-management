@@ -1,4 +1,4 @@
-const { Appointment, Patient, User } = require("../models");
+const { Appointment, Patient, Prescription, User } = require("../models");
 const {
   appointmentSchema,
   appointmentUpdateSchema,
@@ -6,10 +6,7 @@ const {
 } = require("../validators");
 const { canTransitionAppointment } = require("../services/appointments");
 const { isObjectId } = require("./patientController");
-
-function todayDate() {
-  return new Date().toISOString().slice(0, 10);
-}
+const { todayDate, isPastSlot } = require("../services/clock");
 
 function createSlotKey(doctorId, date, time) {
   return String(doctorId) + ":" + date + ":" + time;
@@ -18,11 +15,11 @@ function createSlotKey(doctorId, date, time) {
 function appointmentResponse(appointment) {
   return {
     id: String(appointment._id),
-    patientId: String(appointment.patient._id || appointment.patient),
-    patientName: appointment.patientName || appointment.patient.name,
-    doctorId: String(appointment.doctor._id || appointment.doctor),
-    doctorName: appointment.doctorName || appointment.doctor.displayName,
-    doctorSpecialization: appointment.doctorSpecialization || appointment.doctor.specialization,
+    patientId: appointment.patient ? String(appointment.patient._id || appointment.patient) : null,
+    patientName: appointment.patientName || appointment.patient?.name || "Unavailable patient",
+    doctorId: appointment.doctor ? String(appointment.doctor._id || appointment.doctor) : null,
+    doctorName: appointment.doctorName || appointment.doctor?.displayName || "Unavailable doctor",
+    doctorSpecialization: appointment.doctorSpecialization || appointment.doctor?.specialization || null,
     date: appointment.date,
     time: appointment.time,
     reason: appointment.reason,
@@ -54,6 +51,11 @@ async function getAppointments(req, res, next) {
     }
 
     const filter = {};
+    if (result.data.unprescribed) {
+      filter._id = { $nin: await Prescription.distinct("appointment") };
+      filter.status = { $ne: "cancelled" };
+      filter.patient = { $in: await Patient.distinct("_id", { archivedAt: null }) };
+    }
     if (result.data.status) {
       filter.status = result.data.status;
     }
@@ -66,7 +68,7 @@ async function getAppointments(req, res, next) {
     const appointments = await Appointment.find(filter)
       .populate("patient", "name")
       .populate("doctor", "displayName specialization")
-      .sort({ date: -1, time: -1 })
+      .sort({ date: -1, time: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit);
     const total = await Appointment.countDocuments(filter);
@@ -90,7 +92,7 @@ async function createAppointment(req, res, next) {
     if (!isObjectId(details.patientId) || !isObjectId(details.doctorId)) {
       return res.status(400).json({ error: "Select a valid patient and doctor." });
     }
-    if (details.date < todayDate()) {
+    if (isPastSlot(details.date, details.time)) {
       return res.status(400).json({ error: "Appointments cannot be booked in the past." });
     }
 
@@ -166,7 +168,13 @@ async function updateAppointment(req, res, next) {
     }
 
     const update = result.data;
+    if (appointment.status === "completed" && (update.date || update.time || update.reason)) {
+      return res.status(409).json({ error: "Completed appointments cannot be rescheduled or edited." });
+    }
     const nextStatus = update.status || appointment.status;
+    if (req.user.role === "receptionist" && nextStatus === "completed") {
+      return res.status(403).json({ error: "Only an owner or the assigned doctor may complete an appointment." });
+    }
     if (!canTransitionAppointment(appointment.status, nextStatus)) {
       return res.status(409).json({ error: "This appointment status cannot be changed." });
     }
@@ -178,24 +186,26 @@ async function updateAppointment(req, res, next) {
 
     const nextDate = update.date || appointment.date;
     const nextTime = update.time || appointment.time;
-    if (nextStatus === "booked" && nextDate < todayDate()) {
+    if (nextStatus === "booked" && isPastSlot(nextDate, nextTime)) {
       return res.status(400).json({ error: "Appointments cannot be moved to a past date." });
     }
-
-    appointment.date = nextDate;
-    appointment.time = nextTime;
-    appointment.reason = update.reason || appointment.reason;
-    appointment.status = nextStatus;
-    if (nextStatus === "cancelled") {
-      appointment.slotKey = undefined;
-    } else {
-      appointment.slotKey = createSlotKey(appointment.doctor, nextDate, nextTime);
+    if (nextStatus === "booked") {
+      const [patient, doctor] = await Promise.all([
+        Patient.exists({ _id: appointment.patient, archivedAt: null }),
+        User.exists({ _id: appointment.doctor, role: "doctor", isActive: true })
+      ]);
+      if (!patient || !doctor) return res.status(400).json({ error: "Select an active patient and doctor before rebooking." });
     }
-    await appointment.save();
-
-    await appointment.populate("patient", "name");
-    await appointment.populate("doctor", "displayName specialization");
-    return res.json({ appointment: appointmentResponse(appointment) });
+    // Compare the version and original fields so a stale edit cannot overwrite a consultation.
+    const changes = { $set: { date: nextDate, time: nextTime, reason: update.reason || appointment.reason, status: nextStatus }, $inc: { __v: 1 } };
+    if (nextStatus === "cancelled") changes.$unset = { slotKey: 1 };
+    else changes.$set.slotKey = createSlotKey(appointment.doctor, nextDate, nextTime);
+    const saved = await Appointment.findOneAndUpdate(
+      { ...filter, __v: appointment.__v, status: appointment.status, date: appointment.date, time: appointment.time, reason: appointment.reason },
+      changes, { returnDocument: "after", runValidators: true }
+    ).populate("patient", "name").populate("doctor", "displayName specialization");
+    if (!saved) return res.status(409).json({ error: "This appointment changed. Refresh the schedule and try again." });
+    return res.json({ appointment: appointmentResponse(saved) });
   } catch (error) {
     return next(error);
   }

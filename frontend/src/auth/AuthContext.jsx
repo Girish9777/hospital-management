@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, resetCsrf } from "../lib/api";
+import { setClinicTimeZone } from "../lib/date";
 
 const AuthContext = createContext(null);
 
@@ -14,7 +15,10 @@ export function AuthProvider({ children }) {
     setError("");
     api("/auth/me", { signal: controller.signal })
       .then((result) => {
-        if (!controller.signal.aborted) setUser(result.user);
+        if (!controller.signal.aborted) {
+          setClinicTimeZone(result.clinicTimeZone);
+          setUser(result.user);
+        }
       })
       .catch((failure) => {
         if (!controller.signal.aborted && failure.status !== 401)
@@ -38,6 +42,7 @@ export function AuthProvider({ children }) {
       method: "POST",
       body: credentials,
     });
+    setClinicTimeZone(result.clinicTimeZone);
     setUser(result.user);
     setError("");
   }

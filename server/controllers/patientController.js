@@ -45,7 +45,7 @@ async function getPatients(req, res, next) {
     const page = result.data.page;
     const limit = result.data.limit;
     const patients = await Patient.find(filter)
-      .sort({ name: 1 })
+      .sort({ name: 1, _id: 1 })
       .skip((page - 1) * limit)
       .limit(limit);
     const total = await Patient.countDocuments(filter);

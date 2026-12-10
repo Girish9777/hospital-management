@@ -7,6 +7,7 @@ import {
   Field,
   Notice,
   PageHeader,
+  Pagination,
   Panel,
   ResourceState,
   Select,
@@ -39,27 +40,16 @@ export default function Consultations() {
   const [optionsError, setOptionsError] = useState("");
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
-  const resource = useResource("/consultations");
+  const [page, setPage] = useState(1);
+  const resource = useResource(`/consultations?page=${page}&limit=20`);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setOptionsError("");
     // Include completed visits that do not yet have a prescription.
-    Promise.all([
-      allPages("/appointments", "appointments", controller.signal),
-      api("/consultations", { signal: controller.signal }),
-    ])
-      .then(([visits, history]) => {
-        if (!controller.signal.aborted)
-          setAppointments(
-            visits.filter(
-              (visit) =>
-                visit.status !== "cancelled" &&
-                !history.consultations.some(
-                  (c) => c.appointmentId === visit.id,
-                ),
-            ),
-          );
+    allPages("/appointments?unprescribed=true", "appointments", controller.signal)
+      .then((visits) => {
+        if (!controller.signal.aborted) setAppointments(visits);
       })
       .catch((error) => {
         if (!controller.signal.aborted) setOptionsError(error.message);
@@ -111,7 +101,7 @@ export default function Consultations() {
                   `${a.patientName} · ${a.doctorName} · ${a.date} ${a.time}`,
                 ])}
               />
-              <Field label="Follow-up date" name="followUpDate" type="date" />
+              <Field label="Follow-up date" name="followUpDate" type="date" min={selected?.date} />
               <Field
                 label="Clinical diagnosis"
                 name="diagnosis"
@@ -133,16 +123,17 @@ export default function Consultations() {
             )}
           </>
         )}
-        {selected && (
+        {selected?.patientId && (
           <PatientDetails key={selected.patientId} id={selected.patientId} />
         )}
       </Panel>
       <Panel
         title="Consultation history"
-        description="Most recent 100 consultations within your access permissions."
+        description="Consultations within your access permissions, newest first."
       >
         <ResourceState resource={resource} />
         {resource.data && (
+          <>
           <Table
             rows={resource.data.consultations}
             empty="No consultations recorded yet."
@@ -159,6 +150,8 @@ export default function Consultations() {
               ["Follow-up", (row) => row.followUpDate],
             ]}
           />
+          <Pagination pagination={resource.data.pagination} page={page} setPage={setPage} />
+          </>
         )}
       </Panel>
     </>

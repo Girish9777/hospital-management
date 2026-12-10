@@ -12,8 +12,8 @@ async function bootstrapOwner() {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     throw new Error("Set a valid INITIAL_OWNER_EMAIL.");
   }
-  if (password.length < 12 || password.length > 200) {
-    throw new Error("INITIAL_OWNER_PASSWORD must contain 12 to 200 characters.");
+  if (password.length < 12 || bcrypt.truncates(password)) {
+    throw new Error("INITIAL_OWNER_PASSWORD must contain at least 12 characters and at most 72 UTF-8 bytes.");
   }
   if (!displayName || displayName.length > 120) {
     throw new Error("Set INITIAL_OWNER_NAME (1 to 120 characters).");

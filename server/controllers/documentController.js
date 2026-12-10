@@ -54,7 +54,7 @@ async function uploadPatientDocument(req, res, next) {
     }
 
     const fileType = permittedFileTypes[req.file.mimetype];
-    if (!fileType.signature || !req.file.buffer.subarray(0, fileType.signature.length).equals(fileType.signature)) {
+    if (!fileType?.signature || !req.file.buffer.subarray(0, fileType.signature.length).equals(fileType.signature)) {
       return res.status(400).json({
         error: "The uploaded file content does not match its file type."
       });
@@ -147,9 +147,13 @@ async function getPatientDocuments(req, res, next) {
     }
 
     const documents = await UploadedDocument.find({ patient: patient._id })
-      .sort({ createdAt: -1 })
-      .limit(50);
-    return res.json({ documents: documents.map(documentResponse) });
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((query.data.page - 1) * query.data.limit)
+      .limit(query.data.limit);
+    const total = await UploadedDocument.countDocuments({ patient: patient._id });
+    return res.json({ documents: documents.map(documentResponse), pagination: {
+      page: query.data.page, limit: query.data.limit, total, pages: Math.ceil(total / query.data.limit)
+    } });
   } catch (error) {
     return next(error);
   }
@@ -175,7 +179,13 @@ async function downloadPatientDocument(req, res, next) {
 
     res.set("Content-Type", document.mimeType);
     res.set("X-Content-Type-Options", "nosniff");
-    return res.download(document.storagePath, document.originalName);
+    return res.download(document.storagePath, document.originalName, (error) => {
+      if (!error) return;
+      if (!res.headersSent && (error.code === "ENOENT" || error.status === 404)) {
+        return res.status(404).type("json").json({ error: "Document file not found." });
+      }
+      return next(error);
+    });
   } catch (error) {
     return next(error);
   }

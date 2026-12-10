@@ -12,7 +12,9 @@ import { MemoryRouter } from "react-router-dom";
 import { AuthProvider } from "../frontend/src/auth/AuthContext";
 import App from "../frontend/src/App";
 import { api, resetCsrf } from "../frontend/src/lib/api";
-import { ActionForm, Field } from "../frontend/src/components/ui";
+import { ActionForm, Field, Pagination, Table } from "../frontend/src/components/ui";
+import { useResource } from "../frontend/src/hooks/useResource";
+import { today, setClinicTimeZone } from "../frontend/src/lib/date";
 import Analysis from "../frontend/src/pages/Analysis";
 
 function response(payload, status = 200) {
@@ -157,6 +159,82 @@ describe("React authentication and navigation", () => {
 });
 
 describe("API and mutation handling", () => {
+  it("keeps scroll-region labels distinct from nearby patient form fields", () => {
+    render(<><Field label="Blood group" name="bloodGroup" /><Table columns={[["Blood group", row => row.group]]} rows={[]} /></>);
+    expect(screen.getByLabelText("Blood group", { exact: false }).tagName).toBe("INPUT");
+    expect(screen.getByRole("region", { name: "Scrollable records" })).toBeTruthy();
+    expect(screen.getByText("No records found.")).toBeTruthy();
+  });
+
+  it("keeps billing replay keys through CSRF refresh without retrying network failures", async () => {
+    fetch.mockImplementationOnce(async () => response({ csrfToken: "first" }))
+      .mockImplementationOnce(async () => response({ error: "A valid CSRF token is required." }, 403))
+      .mockImplementationOnce(async () => response({ csrfToken: "second" }))
+      .mockImplementationOnce(async () => response({ bill: { id: "saved" } }));
+    await api("/bills", { method: "POST", body: { quantity: 1 }, idempotencyKey: "fictional-stable-bill-key" });
+    const writes = fetch.mock.calls.filter(([url]) => url.endsWith("/bills"));
+    expect(writes).toHaveLength(2);
+    expect(writes.map(([, config]) => config.headers["Idempotency-Key"])).toEqual(["fictional-stable-bill-key", "fictional-stable-bill-key"]);
+  });
+
+  it("does not display stale patient data after changing a resource path", async () => {
+    let finishOld;
+    fetch.mockImplementation(url => url.includes("old-patient")
+      ? new Promise(resolve => { finishOld = resolve; })
+      : Promise.resolve(response({ name: "New fictional patient" })));
+    function Record({ path }) {
+      const resource = useResource(path);
+      return <p>{resource.loading ? "Loading" : resource.data?.name}</p>;
+    }
+    const view = render(<Record path="/patients/old-patient" />);
+    view.rerender(<Record path="/patients/new-patient" />);
+    expect(await screen.findByText("New fictional patient")).toBeTruthy();
+    finishOld(response({ name: "Old fictional patient" }));
+    await waitFor(() => expect(screen.queryByText("Old fictional patient")).toBeNull());
+    expect(screen.getByText("New fictional patient")).toBeTruthy();
+  });
+
+  it("returns to a valid pagination page when the final row is removed", async () => {
+    const setPage = vi.fn();
+    render(<Pagination pagination={{ total: 20, limit: 20, pages: 1 }} page={2} setPage={setPage} />);
+    await waitFor(() => expect(setPage).toHaveBeenCalledWith(1));
+  });
+
+  it("uses the server-selected clinic timezone for calendar controls", () => {
+    setClinicTimeZone("Asia/Kolkata");
+    expect(today(new Date("2026-12-10T23:30:00Z"))).toBe("2026-12-11");
+    setClinicTimeZone("America/New_York");
+    expect(today(new Date("2026-12-10T02:00:00Z"))).toBe("2026-12-09");
+    setClinicTimeZone("Asia/Kolkata");
+  });
+
+  it("retains one billing key when the user retries a failed sale form", async () => {
+    let writes = 0;
+    const medicine = { id: "fictional-batch", name: "Fictional cream", batch: "B1", expiry: "2099-12-31", stock: 5, price: 2.5, version: 0 };
+    fetch.mockImplementation(async (url, options = {}) => {
+      if (url.endsWith("/auth/me")) return response({ user: owner });
+      if (url.endsWith("/auth/csrf")) return response({ csrfToken: "fictional-csrf" });
+      if (url.endsWith("/bills") && options.method === "POST") {
+        if (++writes === 1) throw new TypeError("Simulated lost response");
+        return response({ bill: { id: "fictional-bill", medicine_name: medicine.name, quantity: 1, unit_price: 2.5, total: 2.5 } }, 201);
+      }
+      if (url.includes("/bills?")) return response({ bills: [], pagination: { total: 0, limit: 20 } });
+      return response({ medicines: [medicine], pagination: { total: 1, limit: 100, pages: 1 } });
+    });
+    mount("/pharmacy");
+    await findHeading("Pharmacy & billing");
+    await waitFor(() => expect(screen.getByLabelText("Medicine batch").options.length).toBe(2));
+    fireEvent.change(screen.getByLabelText("Medicine batch"), { target: { value: medicine.id } });
+    fireEvent.change(screen.getByLabelText("Quantity"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save bill & deduct stock" }));
+    expect(await screen.findByRole("alert")).toHaveProperty("textContent", expect.stringContaining("Cannot reach"));
+    expect(writes).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Save bill & deduct stock" }));
+    expect(await screen.findByText("Bill saved and stock updated.")).toBeTruthy();
+    const keys = fetch.mock.calls.filter(([url, options]) => url.endsWith("/bills") && options.method === "POST").map(([, options]) => options.headers["Idempotency-Key"]);
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keys[1]);
+  });
   it("renders a successful AI summary and its clinician-review details", async () => {
     fetch.mockImplementation(async (url) =>
       response(

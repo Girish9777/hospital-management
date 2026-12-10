@@ -61,7 +61,7 @@ export default function Login() {
               name="password"
               type="password"
               autoComplete="current-password"
-              maxLength={200}
+              maxLength={72}
             />
           </ActionForm>
           <p className="login-help">

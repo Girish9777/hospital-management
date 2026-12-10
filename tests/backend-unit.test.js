@@ -15,6 +15,23 @@ const { medicineResponse } = require("../server/controllers/inventoryController"
 const { errorHandler } = require("../server/middleware/errors");
 
 describe("request validation schemas", function () {
+  it.each([null, true, false, "", " "])("rejects non-numeric stock and prices: %j", (value) => {
+    expect(medicineUpdateSchema.safeParse({ stock: value }).success).toBe(false);
+    expect(medicineUpdateSchema.safeParse({ price: value }).success).toBe(false);
+  });
+
+  it("rejects prices that cannot be represented in whole paise", () => {
+    expect(medicineUpdateSchema.safeParse({ price: 1.005 }).success).toBe(false);
+    expect(medicineUpdateSchema.safeParse({ price: 12.5 }).success).toBe(true);
+  });
+
+  it("rejects passwords that bcrypt would silently truncate", () => {
+    for (const password of ["x".repeat(73), "\u00e9".repeat(37)]) {
+      expect(userSchema.safeParse({ email: "fictional@example.test", displayName: "Fictional user", role: "doctor", password }).success).toBe(false);
+      expect(loginSchema.safeParse({ email: "fictional@example.test", password }).success).toBe(false);
+    }
+  });
+
   it("normalizes login email and rejects caller-supplied role fields", function () {
     const valid = loginSchema.safeParse({
       email: "  STAFF@EXAMPLE.TEST ",
@@ -98,6 +115,17 @@ describe("request validation schemas", function () {
 });
 
 describe("appointment and inventory business rules", function () {
+  it("uses the clinic timezone at UTC date boundaries", () => {
+    const { clinicDateTime } = require("../server/services/clock");
+    vi.stubEnv("CLINIC_TIME_ZONE", "Asia/Kolkata");
+    try { expect(clinicDateTime(new Date("2026-12-10T23:30:00Z"))).toEqual({ date: "2026-12-11", time: "05:00" }); }
+    finally { vi.unstubAllEnvs(); }
+  });
+
+  it.each(["0m", "invalid", "999999999999999d"])("rejects invalid session lifetime on startup: %s", (accessTokenTtl) => {
+    const { createAuth } = require("../server/middleware/auth");
+    expect(() => createAuth({ models: {}, jwtSecret: "fictional-test-secret", isProduction: false, sameSite: "strict", accessTokenTtl })).toThrow("ACCESS_TOKEN_TTL");
+  });
   it("allows only valid appointment status transitions", function () {
     expect(canTransitionAppointment("booked", "completed")).toBe(true);
     expect(canTransitionAppointment("booked", "cancelled")).toBe(true);
